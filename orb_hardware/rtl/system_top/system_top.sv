@@ -63,6 +63,7 @@ module system_top #(
     logic [WD_BITS-1:0] capture_timer;
     logic end_or_timeout_q;
     logic capture_timeout_seen;
+    logic drain_q;
 
     typedef enum logic [1:0] {IDLE, CAPTURE, DRAIN} frame_state_t;
     frame_state_t frame_state;
@@ -98,6 +99,7 @@ module system_top #(
             .in_valid(level == 0 ? pixel_valid : in_valid[level]),
             .in_x(level == 0 ? pixel_x : in_x[level]),
             .in_y(level == 0 ? pixel_y : in_y[level]), .threshold(threshold[level]),
+            .drain(drain_q),
             .kp_overflow(kp_overflow[level]), .brief_dropped(brief_dropped[level]),
             .descriptor_valid(descriptor_valid[level]), .descriptor_ready(descriptor_ready[level]),
             .descriptor_data(descriptor_data[level]), .descriptor_pos(descriptor_pos[level]),
@@ -127,6 +129,7 @@ module system_top #(
         else
             capture_timer <= capture_timer + 1'b1;
         end_or_timeout_q <= pixel_frame_end | capture_timer[WD_BITS-1];
+        drain_q <= frame_state == DRAIN;
         if (reset)
             capture_timeout_seen <= 1'b0;
         else if (frame_state == CAPTURE && capture_timer[WD_BITS-1])

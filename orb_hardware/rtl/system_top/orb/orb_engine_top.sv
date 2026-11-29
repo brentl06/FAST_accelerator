@@ -13,6 +13,7 @@ module orb_pyramid_level #(
     input  logic [9:0] in_x,
     input  logic [8:0] in_y,
     input  logic [7:0] threshold,
+    input  logic drain,          // registered: frame controller is in DRAIN
 
     output logic kp_overflow,
     output logic [BRIEF_ENGINES-1:0] brief_valid,
@@ -196,7 +197,13 @@ module orb_pyramid_level #(
     assign keypoint_stale = kp_valid && orientation_valid &&
                            ((kp_y < orientation_y) ||
                             ((kp_y == orientation_y) && (kp_x < orientation_x)));
-    assign kp_ready = !reset && (keypoint_matches || keypoint_stale);
+    // In DRAIN, once this level's pixel pipeline is empty no more orientation
+    // tags will arrive, so any queued keypoint is unreachable: discard it.
+    // Without this a truncated frame leaves kp_valid high and DRAIN never exits.
+    logic kp_flush;
+    always_ff @(posedge clk)
+        kp_flush <= !reset && drain && (pipeline_activity == 0) && !in_valid;
+    assign kp_ready = !reset && (keypoint_matches || keypoint_stale || kp_flush);
 
     always_comb begin
         brief_available = 1'b0;

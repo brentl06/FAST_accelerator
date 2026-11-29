@@ -88,7 +88,7 @@ module fast_detector_tb;
     orb_pyramid_level #(.FRAME_WIDTH(W), .FRAME_HEIGHT(H)) dut (
         .clk(clk), .reset(reset),
         .in_pixel(pixel_in), .in_valid(pixel_valid), .in_x(col), .in_y(row),
-        .threshold(threshold),
+        .threshold(threshold), .drain(1'b0),
         .kp_overflow(kp_overflow), .descriptor_ready(1'b1)
     );
 
