@@ -59,7 +59,7 @@ module orb_udp_board_top #(
     wire [ORB_LEVELS-1:0] level_valid;
     logic [7:0] descriptor_count, descriptor_checksum;
 
-    assign CAM_RESET = !network_reset;
+    assign CAM_RESET = CPU_RESETN; // OV7670 RESET is active low; matches original vga_test_top.v:50
     always_ff @(posedge CLK100MHZ or posedge reset) begin
         if (reset) clock_divider <= '0;
         else clock_divider <= clock_divider + 1'b1;
@@ -99,7 +99,8 @@ module orb_udp_board_top #(
         .out_descriptor(descriptor), .out_pos(descriptor_pos), .out_octave(descriptor_octave),
         .out_angle(descriptor_angle),
         .reset_busy(), .frame_done(frame_done), .frame_busy(frame_busy),
-        .kp_overflow(kp_overflow), .brief_dropped(brief_dropped)
+        .kp_overflow(kp_overflow), .brief_dropped(brief_dropped),
+        .capture_timeout()
     );
 
     always_ff @(posedge CLK100MHZ) begin

@@ -71,7 +71,8 @@ module orb_board_top #(
         .out_descriptor(descriptor), .out_pos(), .out_octave(descriptor_octave),
         .out_angle(descriptor_angle),
         .reset_busy(), .frame_done(frame_done), .frame_busy(frame_busy),
-        .kp_overflow(kp_overflow), .brief_dropped(brief_dropped)
+        .kp_overflow(kp_overflow), .brief_dropped(brief_dropped),
+        .capture_timeout()
     );
 
     always_ff @(posedge CLK100MHZ or posedge reset) begin

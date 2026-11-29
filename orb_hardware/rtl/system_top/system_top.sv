@@ -10,7 +10,10 @@ module system_top #(
     parameter int DESCRIPTOR_FIFO_DEPTH = 256,
     parameter int CAMERA_FIFO_DEPTH = 512,
     parameter bit CAMERA_Y_FIRST = 0,
-    parameter bit CAMERA_SWAP_UV = 0
+    parameter bit CAMERA_SWAP_UV = 0,
+    // Capture watchdog: CAPTURE is forced to DRAIN after 2^(WD_BITS-1) clocks.
+    // Default 24 -> 2^23 = 8,388,608 cycles = 83.9 ms at 100 MHz (~2.6 VGA frames).
+    parameter int WD_BITS = 24
 )(
     input logic clk,
     input logic reset,
@@ -44,7 +47,8 @@ module system_top #(
     output logic frame_done,
     output logic frame_busy,
     output logic [ORB_LEVELS-1:0] kp_overflow,
-    output logic [ORB_LEVELS-1:0] brief_dropped
+    output logic [ORB_LEVELS-1:0] brief_dropped,
+    output logic capture_timeout
 );
 
     logic [ORB_LEVELS-1:0] descriptor_valid, descriptor_ready;
@@ -56,12 +60,16 @@ module system_top #(
     logic descriptor_idle;
     logic capture_enable;
     logic [3:0] idle_count;
+    logic [WD_BITS-1:0] capture_timer;
+    logic end_or_timeout_q;
+    logic capture_timeout_seen;
 
     typedef enum logic [1:0] {IDLE, CAPTURE, DRAIN} frame_state_t;
     frame_state_t frame_state;
 
     assign capture_enable = frame_state == IDLE;
     assign frame_busy = frame_state != IDLE;
+    assign capture_timeout = capture_timeout_seen;
 
     camera_capture_top #(
         .FRAME_WIDTH(FRAME_WIDTH[0]), .FRAME_HEIGHT(FRAME_HEIGHT[0]),
@@ -111,6 +119,20 @@ module system_top #(
         .reset_busy(reset_busy), .idle(descriptor_idle)
     );
 
+    // Watchdog: count only while in CAPTURE. The end/timeout condition is
+    // pre-ORed into one register so the FSM next-state inputs are unchanged.
+    always_ff @(posedge clk) begin
+        if (reset || frame_state != CAPTURE)
+            capture_timer <= '0;
+        else
+            capture_timer <= capture_timer + 1'b1;
+        end_or_timeout_q <= pixel_frame_end | capture_timer[WD_BITS-1];
+        if (reset)
+            capture_timeout_seen <= 1'b0;
+        else if (frame_state == CAPTURE && capture_timer[WD_BITS-1])
+            capture_timeout_seen <= 1'b1;
+    end
+
     always_ff @(posedge clk) begin
         if (reset) begin
             frame_state <= IDLE;
@@ -127,7 +149,7 @@ module system_top #(
                 end
 
                 CAPTURE: begin
-                    if (pixel_frame_end) begin
+                    if (end_or_timeout_q) begin
                         frame_state <= DRAIN;
                         idle_count <= '0;
                     end
