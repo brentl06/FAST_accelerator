@@ -1,0 +1,591 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4a65c12..246e0ed 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -55,6 +55,7 @@ src/LocalMapping.cc
+ src/LoopClosing.cc
+ src/ORBextractor.cc
+ src/fpga_orb_model.cc
++src/FpgaFeatureSource.cc
+ src/ORBmatcher.cc
+ src/FrameDrawer.cc
+ src/Converter.cc
+@@ -111,3 +112,11 @@ target_link_libraries(mono_kitti ${PROJECT_NAME})
+ add_executable(mono_euroc
+ Examples/Monocular/mono_euroc.cc)
+ target_link_libraries(mono_euroc ${PROJECT_NAME})
++
++add_executable(mono_fpga
++Examples/Monocular/mono_fpga.cc)
++target_link_libraries(mono_fpga ${PROJECT_NAME})
++
++add_executable(orbcap_from_tum
++Examples/Monocular/orbcap_from_tum.cc)
++target_link_libraries(orbcap_from_tum ${PROJECT_NAME})
+diff --git a/Examples/Monocular/fpga_ov7670.yaml b/Examples/Monocular/fpga_ov7670.yaml
+new file mode 100644
+index 0000000..2385fb1
+--- /dev/null
++++ b/Examples/Monocular/fpga_ov7670.yaml
+@@ -0,0 +1,48 @@
++%YAML:1.0
++
++#--------------------------------------------------------------------------------------------
++# Nexys A7 + OV7670 ORB board (UDP features). 640x480 grayscale (Y channel).
++# !!! UNCALIBRATED PLACEHOLDER !!! Replace with the output of the grayscale-capture calibration
++# (fx = fy = f_mm / 0.0036 for the OV7670's 3.6 um pixels at VGA; distortion unknown -> 0).
++#--------------------------------------------------------------------------------------------
++Camera.fx: 500.0
++Camera.fy: 500.0
++Camera.cx: 320.0
++Camera.cy: 240.0
++
++Camera.k1: 0.0
++Camera.k2: 0.0
++Camera.p1: 0.0
++Camera.p2: 0.0
++Camera.k3: 0.0
++
++# Measured board frame rate (mono_fpga --no-slam prints it). Sets the max keyframe interval.
++Camera.fps: 15.0
++
++# Unused (no image pixels are sent)
++Camera.RGB: 1
++
++#--------------------------------------------------------------------------------------------
++# ORB: features come from the board. fpga: 1 sets 3 levels at scale 1.2 (the board's pyramid);
++# the remaining keys are only read by the stock extractor.
++#--------------------------------------------------------------------------------------------
++ORBextractor.fpga: 1
++ORBextractor.nFeatures: 1000
++ORBextractor.scaleFactor: 1.2
++ORBextractor.nLevels: 3
++ORBextractor.iniThFAST: 20
++ORBextractor.minThFAST: 7
++
++#--------------------------------------------------------------------------------------------
++# Viewer
++#--------------------------------------------------------------------------------------------
++Viewer.KeyFrameSize: 0.05
++Viewer.KeyFrameLineWidth: 1
++Viewer.GraphLineWidth: 0.9
++Viewer.PointSize: 2
++Viewer.CameraSize: 0.08
++Viewer.CameraLineWidth: 3
++Viewer.ViewpointX: 0
++Viewer.ViewpointY: -0.7
++Viewer.ViewpointZ: -1.8
++Viewer.ViewpointF: 500
+diff --git a/Examples/Monocular/mono_fpga.cc b/Examples/Monocular/mono_fpga.cc
+new file mode 100644
+index 0000000..acf844a
+--- /dev/null
++++ b/Examples/Monocular/mono_fpga.cc
+@@ -0,0 +1,99 @@
++// Monocular ORB-SLAM2 on keypoints/descriptors streamed by the Nexys A7 ORB board over UDP.
++// Live:   mono_fpga ORBvoc.txt fpga_ov7670.yaml [--record cap.orbcap]
++// Replay: mono_fpga ORBvoc.txt fpga_ov7670.yaml --replay cap.orbcap [--fast]
++// Receive-only (fps/loss check): mono_fpga - - --no-slam --record cap.orbcap
++#include <csignal>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <iostream>
++#include <memory>
++#include <string>
++#include <opencv2/core/core.hpp>
++#include "FpgaFeatureSource.h"
++#include "ORBextractor.h"
++#include "System.h"
++
++static volatile std::sig_atomic_t gStop = 0;
++static void OnSignal(int) { gStop = 1; }
++
++static void PrintStats(const FpgaFeatureSource::Stats& s, uint64_t tracked, uint64_t skipped) {
++    fprintf(stderr, "frames %llu (%.2f fps)  kps/frame %.0f  partial %llu  no-end %llu  queue-drops %llu  "
++            "pkts %llu bad %llu late %llu dup %llu foreign %llu  resets %llu  flags 0x%02x  tracked %llu  empty %llu\n",
++            (unsigned long long)s.frames, s.Fps(), s.frames ? (double)s.kps / s.frames : 0.0,
++            (unsigned long long)s.frames_partial, (unsigned long long)s.frames_no_end, (unsigned long long)s.frames_dropped,
++            (unsigned long long)s.pkts, (unsigned long long)s.pkts_bad, (unsigned long long)s.pkts_late,
++            (unsigned long long)s.pkts_dup, (unsigned long long)s.pkts_foreign, (unsigned long long)s.resets,
++            s.flags, (unsigned long long)tracked, (unsigned long long)skipped);
++}
++
++int main(int argc, char** argv) {
++    if (argc < 3) {
++        std::cerr << "usage: mono_fpga ORBvoc.txt settings.yaml [--record f.orbcap | --replay f.orbcap [--fast]]\n"
++                     "       [--frames N] [--no-slam] [--no-viewer] [--bind IP] [--peer IP|any] [--port P] [--out DIR]\n";
++        return 1;
++    }
++    FpgaFeatureSource::Options opt;
++    bool slam = true, viewer = true;
++    uint64_t maxFrames = 0;
++    std::string out = ".";
++    for (int i = 3; i < argc; ++i) {
++        std::string a = argv[i];
++        auto next = [&]() -> std::string { if (i + 1 >= argc) { std::cerr << a << " needs a value\n"; exit(1); } return argv[++i]; };
++        if (a == "--record") opt.record_path = next();
++        else if (a == "--replay") opt.replay_path = next();
++        else if (a == "--fast") opt.replay_realtime = false;
++        else if (a == "--frames") maxFrames = std::stoull(next());
++        else if (a == "--no-slam") slam = false;
++        else if (a == "--no-viewer") viewer = false;
++        else if (a == "--bind") opt.bind_ip = next();
++        else if (a == "--peer") { opt.peer_ip = next(); if (opt.peer_ip == "any") opt.peer_ip.clear(); }
++        else if (a == "--port") opt.port = std::stoi(next());
++        else if (a == "--out") out = next();
++        else { std::cerr << "unknown option " << a << "\n"; return 1; }
++    }
++    if (slam) {   // the 3-level/1.2 scale tables come from ORBextractor.fpga: 1
++        cv::FileStorage fs(argv[2], cv::FileStorage::READ);
++        if (!fs.isOpened() || fs["ORBextractor.fpga"].empty() || (int)fs["ORBextractor.fpga"] != 1) {
++            std::cerr << "settings must contain ORBextractor.fpga: 1\n"; return 1;
++        }
++    }
++    std::signal(SIGINT, OnSignal); std::signal(SIGTERM, OnSignal);
++
++    std::unique_ptr<ORB_SLAM2::System> SLAM;
++    if (slam) SLAM.reset(new ORB_SLAM2::System(argv[1], argv[2], ORB_SLAM2::System::MONOCULAR, viewer));
++    FpgaFeatureSource src(opt);
++    if (!src.Start()) return 1;
++    std::cerr << (opt.replay_path.empty() ? "Listening on " + opt.bind_ip + ":" + std::to_string(opt.port)
++                                          : "Replaying " + opt.replay_path) << "\n";
++
++    // ORB-SLAM2 needs an image for the frame size (Frame::ComputeImageBounds) and the viewer; pixels are unused.
++    const cv::Mat blank(480, 640, CV_8UC1, cv::Scalar(0));
++    uint64_t tracked = 0, skipped = 0;
++    double lastPrint = FpgaFeatureSource::Now();
++    while (!gStop) {
++        FpgaFrame f;
++        const bool got = src.Pop(f, 500);
++        if (FpgaFeatureSource::Now() - lastPrint > 2.0) {
++            PrintStats(src.GetStats(), tracked, skipped);
++            if (src.GetStats().frames == 0) std::cerr << "no frames yet (board on? cable? firewall?)\n";
++            lastPrint = FpgaFeatureSource::Now();
++        }
++        if (!got) { if (src.Finished()) break; continue; }
++        if (f.kps.empty()) { skipped++; continue; }   // nothing to track
++        if (SLAM) {
++            ORB_SLAM2::ORBextractor::spLiveFrame = &f;
++            SLAM->TrackMonocular(blank, f.t_host);
++            ORB_SLAM2::ORBextractor::spLiveFrame = nullptr;
++        }
++        if (++tracked == maxFrames) break;
++    }
++    src.Stop();
++    PrintStats(src.GetStats(), tracked, skipped);
++    if (SLAM) {
++        SLAM->Shutdown();
++        SLAM->SaveKeyFrameTrajectoryTUM(out + "/KeyFrameTrajectory.txt");
++        SLAM->SaveTrajectoryTUM(out + "/FrameTrajectory.txt");
++    }
++    return 0;
++}
+diff --git a/Examples/Monocular/orbcap_from_tum.cc b/Examples/Monocular/orbcap_from_tum.cc
+new file mode 100644
+index 0000000..abd8550
+--- /dev/null
++++ b/Examples/Monocular/orbcap_from_tum.cc
+@@ -0,0 +1,56 @@
++// Build a .orbcap capture from a TUM sequence with the FPGA model, encoded exactly like the board's
++// UDP packets (descriptor_udp_packetizer.sv:70-82). Packet times = image timestamps, so a replay
++// can be scored against groundtruth.txt.   usage: orbcap_from_tum <tum_sequence_dir> <out.orbcap>
++#include <cstdio>
++#include <cstdint>
++#include <cstring>
++#include <cmath>
++#include <fstream>
++#include <iostream>
++#include <sstream>
++#include <string>
++#include <opencv2/imgcodecs.hpp>
++#include <opencv2/imgproc.hpp>
++#include "fpga_orb_model.h"
++
++static void put32(uint8_t* p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
++static void write(FILE* f, double t, const uint8_t* p, uint16_t n) {
++    fwrite(&t, sizeof(t), 1, f); fwrite(&n, sizeof(n), 1, f); fwrite(p, 1, n, f);
++}
++static void header(uint8_t* p, uint8_t type, uint16_t count, uint32_t frame, uint32_t index) {
++    memcpy(p, "ORB1", 4); p[4] = type; p[5] = 0; p[6] = count >> 8; p[7] = count & 255;
++    put32(p + 8, frame); put32(p + 12, index);
++}
++
++int main(int argc, char** argv) {
++    if (argc != 3) { std::cerr << "usage: orbcap_from_tum <tum_sequence_dir> <out.orbcap>\n"; return 1; }
++    std::ifstream list(std::string(argv[1]) + "/rgb.txt");
++    FILE* out = fopen(argv[2], "wb");
++    if (!list || !out) { std::cerr << "cannot open input/output\n"; return 1; }
++    fwrite("ORBCAP1\0", 1, 8, out);
++    FpgaOrbModel model{FpgaOrbConfig()};
++    std::string line; uint32_t frame = 0;
++    while (std::getline(list, line)) {
++        if (line.empty() || line[0] == '#') continue;
++        std::stringstream ss(line); double t; std::string file; ss >> t >> file;
++        cv::Mat im = cv::imread(std::string(argv[1]) + "/" + file, cv::IMREAD_UNCHANGED), gray;
++        if (im.empty()) { std::cerr << "missing " << file << "\n"; return 1; }
++        cv::cvtColor(im, gray, cv::COLOR_RGB2GRAY);   // same conversion as mono_tum with Camera.RGB: 1
++        std::vector<FpgaKeypoint> kps; model.run(gray, kps);
++        uint8_t p[52];
++        for (uint32_t i = 0; i < kps.size(); ++i) {
++            const FpgaKeypoint& k = kps[i];
++            const int bin = (int)std::lround(k.angle_deg / 5.625f - 0.5f) & 63;
++            header(p, 0, 1, frame, i);
++            put32(p + 16, (uint32_t)k.level << 25 | (uint32_t)k.x << 15 | (uint32_t)k.y << 6 | bin);
++            for (int b = 0; b < 32; ++b) p[51 - b] = k.desc[b];
++            write(out, t, p, 52);
++        }
++        header(p, 1, 0, frame, (uint32_t)kps.size());
++        write(out, t, p, 16);
++        ++frame;
++    }
++    fclose(out);
++    std::cerr << "wrote " << frame << " frames to " << argv[2] << "\n";
++    return 0;
++}
+diff --git a/include/FpgaFeatureSource.h b/include/FpgaFeatureSource.h
+new file mode 100644
+index 0000000..ea4963f
+--- /dev/null
++++ b/include/FpgaFeatureSource.h
+@@ -0,0 +1,77 @@
++// UDP feature source for the jorshcr/ORB-SLAM-on-FPGA board (orb-slam-rebuild @ 774ab9e).
++// Packet format: orb_hardware/rtl/network/descriptor_udp_packetizer.sv:70-82, README.md:50-69.
++// One receiver thread: socket (live) or .orbcap file (replay) -> parse -> frame assembly -> queue.
++#pragma once
++#include "fpga_orb_model.h"
++#include <atomic>
++#include <condition_variable>
++#include <cstdint>
++#include <cstdio>
++#include <deque>
++#include <map>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++struct FpgaFrame {
++    uint32_t frame_no = 0;
++    double t_host = 0;       // frame-end receive time (last packet time if the frame-end was lost)
++    uint8_t flags = 0;       // board flags (sticky until board reset)
++    int64_t expected = -1;   // descriptor count from frame-end, -1 if no frame-end received
++    uint32_t received = 0;
++    std::vector<FpgaKeypoint> kps;   // score = 0 (not sent by the board)
++};
++
++class FpgaFeatureSource {
++public:
++    struct Options {
++        std::string bind_ip = "192.168.1.100";
++        int port = 5000;
++        std::string peer_ip = "192.168.1.128";   // "" = accept any sender
++        size_t queue_depth = 2;                  // drop-oldest when full (live / realtime replay)
++        int rcvbuf_bytes = 8 << 20;
++        double frame_timeout_s = 0.1;            // close a frame with no packets for this long
++        std::string record_path;                 // write raw datagrams (.orbcap)
++        std::string replay_path;                 // read datagrams from .orbcap instead of the socket
++        bool replay_realtime = true;             // false: as fast as possible, queue blocks instead of dropping
++        bool verbose = true;
++    };
++    struct Stats {
++        uint64_t pkts = 0, pkts_bad = 0, pkts_foreign = 0, pkts_late = 0, pkts_dup = 0;
++        uint64_t frames = 0, frames_partial = 0, frames_no_end = 0, frames_dropped = 0, resets = 0;
++        uint64_t kps = 0;
++        double t_first = 0, t_last = 0;          // t_host of first/last assembled frame
++        uint8_t flags = 0;
++        double Fps() const { return frames > 1 && t_last > t_first ? (frames - 1) / (t_last - t_first) : 0; }
++    };
++
++    explicit FpgaFeatureSource(const Options& o) : opt(o) {}
++    ~FpgaFeatureSource() { Stop(); }
++    bool Start();
++    void Stop();
++    bool Pop(FpgaFrame& f, int timeout_ms);   // false on timeout, or when finished/stopped and empty
++    bool Finished() const { return finished; }   // replay reached EOF (all frames queued)
++    Stats GetStats() const { std::lock_guard<std::mutex> l(statsMutex); return stats; }
++    static double Now();                       // CLOCK_MONOTONIC seconds
++
++private:
++    struct Bucket { FpgaFrame f; std::vector<uint8_t> seen; double t_last = 0; };
++    void RunSocket(int fd);
++    void RunReplay(FILE* in);
++    void Handle(const uint8_t* p, size_t n, double t);
++    void CheckTimeouts(double now);
++    void CloseBefore(uint32_t fn);
++    void Emit(Bucket& b);
++    void Record(const uint8_t* p, uint16_t n, double t);
++
++    Options opt;
++    std::thread thread;
++    std::atomic<bool> stop{false}, finished{false};
++    FILE* rec = nullptr;
++    std::mutex qMutex; std::condition_variable qCv; std::deque<FpgaFrame> queue;
++    mutable std::mutex statsMutex; Stats stats;
++    // Assembler state (receiver thread only)
++    std::map<uint32_t, Bucket> open;
++    bool haveEmitted = false; uint32_t lastEmitted = 0; uint8_t lastFlags = 0;
++};
+diff --git a/include/ORBextractor.h b/include/ORBextractor.h
+index 878cb5a..f708973 100644
+--- a/include/ORBextractor.h
++++ b/include/ORBextractor.h
+@@ -26,6 +26,8 @@
+ #include <opencv2/opencv.hpp>
+ #include "fpga_orb_model.h"
+ 
++struct FpgaFrame;
++
+ 
+ namespace ORB_SLAM2
+ {
+@@ -88,6 +90,9 @@ public:
+     // FPGA front-end model: ORBextractor.fpga: 1 in the settings file.
+     void EnableFpgaModel();
+     bool mbFpga = false;
++    // Live/replayed board frame. When set, ExtractFpga() converts it instead of running the model.
++    // Set it only around System::TrackMonocular(): Frame extraction runs in the caller's thread.
++    static const FpgaFrame* spLiveFrame;
+ 
+ protected:
+     void ExtractStock(cv::InputArray image, cv::InputArray mask, std::vector<cv::KeyPoint>& keypoints, cv::OutputArray descriptors);
+diff --git a/src/FpgaFeatureSource.cc b/src/FpgaFeatureSource.cc
+new file mode 100644
+index 0000000..5e3bf38
+--- /dev/null
++++ b/src/FpgaFeatureSource.cc
+@@ -0,0 +1,193 @@
++#include "FpgaFeatureSource.h"
++#include <arpa/inet.h>
++#include <netinet/in.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#include <chrono>
++#include <cstring>
++#include <cerrno>
++#include <ctime>
++
++static const char kCapMagic[8] = {'O','R','B','C','A','P','1','\0'};
++static uint32_t be32(const uint8_t* p) { return (uint32_t)p[0]<<24 | (uint32_t)p[1]<<16 | (uint32_t)p[2]<<8 | p[3]; }
++
++double FpgaFeatureSource::Now() {
++    timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
++    return ts.tv_sec + ts.tv_nsec * 1e-9;
++}
++
++bool FpgaFeatureSource::Start() {
++    stop = false; finished = false;
++    if (!opt.replay_path.empty()) {
++        FILE* in = fopen(opt.replay_path.c_str(), "rb");
++        char magic[8];
++        if (!in || fread(magic, 1, 8, in) != 8 || memcmp(magic, kCapMagic, 8)) {
++            fprintf(stderr, "FpgaFeatureSource: cannot read capture %s\n", opt.replay_path.c_str());
++            if (in) fclose(in);
++            return false;
++        }
++        thread = std::thread(&FpgaFeatureSource::RunReplay, this, in);
++        return true;
++    }
++    int fd = socket(AF_INET, SOCK_DGRAM, 0);
++    if (fd < 0) { perror("socket"); return false; }
++    int one = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
++    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &opt.rcvbuf_bytes, sizeof(opt.rcvbuf_bytes));
++    int got = 0; socklen_t gl = sizeof(got); getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &got, &gl);
++    if (got < opt.rcvbuf_bytes)   // Linux reports 2x the granted size
++        fprintf(stderr, "FpgaFeatureSource: SO_RCVBUF is %d bytes; raise it with "
++                        "'sudo sysctl -w net.core.rmem_max=%d'\n", got / 2, opt.rcvbuf_bytes);
++    timeval tv{0, 20000}; setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
++    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(opt.port);
++    a.sin_addr.s_addr = opt.bind_ip.empty() ? htonl(INADDR_ANY) : inet_addr(opt.bind_ip.c_str());
++    if (bind(fd, (sockaddr*)&a, sizeof(a)) < 0) {
++        fprintf(stderr, "FpgaFeatureSource: bind %s:%d failed: %s\n", opt.bind_ip.c_str(), opt.port, strerror(errno));
++        close(fd); return false;
++    }
++    if (!opt.record_path.empty()) {
++        rec = fopen(opt.record_path.c_str(), "wb");
++        if (!rec) { perror("record"); close(fd); return false; }
++        fwrite(kCapMagic, 1, 8, rec);
++    }
++    thread = std::thread(&FpgaFeatureSource::RunSocket, this, fd);
++    return true;
++}
++
++void FpgaFeatureSource::Stop() {
++    stop = true; qCv.notify_all();
++    if (thread.joinable()) thread.join();
++    if (rec) { fclose(rec); rec = nullptr; }
++}
++
++bool FpgaFeatureSource::Pop(FpgaFrame& f, int timeout_ms) {
++    std::unique_lock<std::mutex> l(qMutex);
++    qCv.wait_for(l, std::chrono::milliseconds(timeout_ms), [&]{ return !queue.empty() || finished || stop; });
++    if (queue.empty()) return false;
++    f = std::move(queue.front()); queue.pop_front();
++    qCv.notify_all();
++    return true;
++}
++
++void FpgaFeatureSource::Record(const uint8_t* p, uint16_t n, double t) {
++    if (!rec) return;
++    fwrite(&t, sizeof(t), 1, rec); fwrite(&n, sizeof(n), 1, rec); fwrite(p, 1, n, rec);
++}
++
++void FpgaFeatureSource::RunSocket(int fd) {
++    const in_addr_t peer = opt.peer_ip.empty() ? 0 : inet_addr(opt.peer_ip.c_str());
++    uint8_t buf[2048];
++    while (!stop) {
++        sockaddr_in from{}; socklen_t fl = sizeof(from);
++        ssize_t n = recvfrom(fd, buf, sizeof(buf), 0, (sockaddr*)&from, &fl);
++        double t = Now();
++        if (n >= 0) {
++            if (peer && from.sin_addr.s_addr != peer) {
++                std::lock_guard<std::mutex> l(statsMutex); stats.pkts_foreign++;
++            } else {
++                Record(buf, (uint16_t)n, t);
++                Handle(buf, (size_t)n, t);
++            }
++        }
++        CheckTimeouts(t);
++    }
++    close(fd);
++}
++
++void FpgaFeatureSource::RunReplay(FILE* in) {
++    uint8_t buf[2048]; double t; uint16_t n;
++    double t0 = -1, wall0 = Now();
++    while (!stop && fread(&t, sizeof(t), 1, in) == 1 && fread(&n, sizeof(n), 1, in) == 1) {
++        if (n > sizeof(buf) || fread(buf, 1, n, in) != n) break;
++        if (opt.replay_realtime) {
++            if (t0 < 0) { t0 = t; wall0 = Now(); }
++            double wait = (t - t0) - (Now() - wall0);
++            if (wait > 0) std::this_thread::sleep_for(std::chrono::duration<double>(wait));
++        }
++        CheckTimeouts(t);   // capture time, so --fast replay closes frames the same way as live
++        Handle(buf, n, t);
++    }
++    fclose(in);
++    CloseBefore(UINT32_MAX);
++    finished = true; qCv.notify_all();
++}
++
++void FpgaFeatureSource::Handle(const uint8_t* p, size_t n, double t) {
++    // Header: "ORB1", type, flags, count, frame, index (receive_udp.py:11-29)
++    bool ok = n >= 16 && !memcmp(p, "ORB1", 4) && p[4] <= 1;
++    const bool isDesc = ok && p[4] == 0;
++    const uint16_t count = ok ? (uint16_t)(p[6] << 8 | p[7]) : 0;
++    ok = ok && (isDesc ? (n == 52 && count == 1 && (be32(p + 16) >> 27) == 0 && (be32(p + 16) >> 25 & 3) < 3)   // 3 levels
++                       : (n == 16 && count == 0));
++    std::lock_guard<std::mutex> sl(statsMutex);
++    if (!ok) { stats.pkts_bad++; return; }
++    stats.pkts++;
++    const uint8_t flags = p[5];
++    const uint32_t fn = be32(p + 8), index = be32(p + 12);
++
++    if (haveEmitted && (uint64_t)fn + 8 < lastEmitted) {   // frame counter restarted: board reset
++        if (opt.verbose) fprintf(stderr, "FpgaFeatureSource: board reset (frame %u after %u)\n", fn, lastEmitted);
++        open.clear(); haveEmitted = false; lastFlags = 0; stats.resets++;
++    }
++    if (haveEmitted && fn <= lastEmitted) { stats.pkts_late++; return; }
++    if (flags != lastFlags) {   // flags are sticky on the board: log transitions only
++        static const char* names[5] = {"camera_overflow", "kp_fifo_overflow", "brief_dropped", "network_error", "marker_overflow"};
++        for (int b = 0; b < 5; ++b)
++            if ((flags ^ lastFlags) >> b & 1 && opt.verbose)
++                fprintf(stderr, "FpgaFeatureSource: flag %s %s at frame %u\n", names[b], (flags >> b & 1) ? "set" : "cleared", fn);
++        lastFlags = flags; stats.flags = flags;
++    }
++    if (fn >= 2) CloseBefore(fn - 1);   // a packet of frame N+2 closes N (one frame of reorder slack)
++
++    Bucket& b = open[fn];
++    b.f.frame_no = fn; b.f.flags = flags; b.t_last = t;
++    if (isDesc) {
++        if (index < (1u << 16)) {
++            if (b.seen.size() <= index) b.seen.resize(index + 1, 0);
++            if (b.seen[index]) { stats.pkts_dup++; return; }
++            b.seen[index] = 1;
++        }
++        const uint32_t hi = be32(p + 16);   // {5'b0, octave[1:0], x[9:0], y[8:0], angle[5:0]}
++        FpgaKeypoint k;
++        k.level = hi >> 25 & 3; k.x = hi >> 15 & 1023; k.y = hi >> 6 & 511; k.score = 0;
++        k.angle_deg = ((hi & 63) + 0.5f) * 5.625f;
++        for (int i = 0; i < 32; ++i) k.desc[i] = p[51 - i];   // byte i = pairs 8i..8i+7 (OpenCV order)
++        b.f.kps.push_back(k);
++    } else {
++        b.f.expected = index; b.f.t_host = t;
++        CloseBefore(fn);
++        Emit(b); open.erase(fn);
++    }
++}
++
++void FpgaFeatureSource::CheckTimeouts(double now) {
++    std::lock_guard<std::mutex> sl(statsMutex);
++    int64_t last = -1;
++    for (auto& kv : open) if (now - kv.second.t_last > opt.frame_timeout_s) last = kv.first;
++    if (last >= 0) CloseBefore((uint32_t)last + 1);
++}
++
++void FpgaFeatureSource::CloseBefore(uint32_t fn) {   // emit every open frame < fn, in order
++    while (!open.empty() && open.begin()->first < fn) { Emit(open.begin()->second); open.erase(open.begin()); }
++}
++
++void FpgaFeatureSource::Emit(Bucket& b) {   // caller holds statsMutex
++    FpgaFrame& f = b.f;
++    f.received = (uint32_t)f.kps.size();
++    if (f.expected < 0) { f.t_host = b.t_last; stats.frames_no_end++; }
++    if (f.expected < 0 || f.received < f.expected) stats.frames_partial++;
++    if (!stats.frames) stats.t_first = f.t_host;
++    stats.frames++; stats.kps += f.received; stats.t_last = f.t_host;
++    haveEmitted = true; lastEmitted = f.frame_no;
++
++    std::unique_lock<std::mutex> l(qMutex);
++    const bool block = !opt.replay_path.empty() && !opt.replay_realtime;
++    if (block) {
++        statsMutex.unlock();   // let GetStats() run while waiting for the consumer
++        qCv.wait(l, [&]{ return queue.size() < opt.queue_depth || stop; });
++        statsMutex.lock();
++    } else {
++        while (queue.size() >= opt.queue_depth) { queue.pop_front(); stats.frames_dropped++; }
++    }
++    queue.push_back(std::move(f));
++    qCv.notify_all();
++}
+diff --git a/src/ORBextractor.cc b/src/ORBextractor.cc
+index 30ec1b1..4c922fe 100644
+--- a/src/ORBextractor.cc
++++ b/src/ORBextractor.cc
+@@ -63,6 +63,7 @@
+ #include <cstring>
+ 
+ #include "ORBextractor.h"
++#include "FpgaFeatureSource.h"
+ 
+ 
+ using namespace cv;
+@@ -1054,11 +1055,13 @@ void ORBextractor::EnableFpgaModel()
+     mvImagePyramid.resize(nlevels);
+ }
+ 
++const FpgaFrame* ORBextractor::spLiveFrame = nullptr;
++
+ void ORBextractor::ExtractFpga(const Mat& image, vector<KeyPoint>& _keypoints, OutputArray _descriptors)
+ {
+-    FpgaOrbModel model{FpgaOrbConfig()};
+-    std::vector<FpgaKeypoint> kps;
+-    model.run(image, kps);
++    std::vector<FpgaKeypoint> modelKps;
++    if(!spLiveFrame) FpgaOrbModel(FpgaOrbConfig()).run(image, modelKps);
++    const std::vector<FpgaKeypoint>& kps = spLiveFrame ? spLiveFrame->kps : modelKps;
+     _keypoints.clear(); _keypoints.reserve(kps.size());
+     if(kps.empty()) { _descriptors.release(); return; }
+     _descriptors.create((int)kps.size(), 32, CV_8U);
+diff --git a/src/System.cc b/src/System.cc
+index 3af1f8b..affcb40 100644
+--- a/src/System.cc
++++ b/src/System.cc
+@@ -326,6 +326,7 @@ void System::SaveTrajectoryTUM(const string &filename)
+     // Monocular trajectory saving allowed (scale is arbitrary; align with Sim3).
+     vector<KeyFrame*> vpKFs = mpMap->GetAllKeyFrames();
+     sort(vpKFs.begin(),vpKFs.end(),KeyFrame::lId);
++    if(vpKFs.empty()) { cerr << "No keyframes (never initialized): trajectory not saved." << endl; return; }
+ 
+     // Transform all keyframes so that the first keyframe is at the origin.
+     // After a loop closure the first keyframe might not be at the origin.

@@ -231,7 +231,9 @@ assign tx_udp_ip_dest_ip = DEST_IP;
 assign tx_udp_source_port = UDP_PORT;
 assign tx_udp_dest_port = UDP_PORT;
 assign tx_udp_length = udp_length;
-assign tx_udp_checksum = 0;
+// 16'h0000 means "no checksum" for UDP over IPv4. Also requires
+// UDP_CHECKSUM_GEN_ENABLE(0) below, or the generator overwrites this.
+assign tx_udp_checksum = 16'h0000;
 assign tx_udp_payload_axis_tdata = udp_data;
 assign tx_udp_payload_axis_tvalid = udp_valid;
 assign udp_ready = tx_udp_payload_axis_tready;
@@ -345,6 +347,8 @@ udp_complete #(
     .ARP_CACHE_ADDR_WIDTH(4),
     .ARP_REQUEST_RETRY_INTERVAL(100000000),
     .ARP_REQUEST_TIMEOUT(400000000),
+    // Force the transmitted UDP checksum to 16'h0000 (legal IPv4 "no checksum").
+    .UDP_CHECKSUM_GEN_ENABLE(0),
     .UDP_CHECKSUM_PAYLOAD_FIFO_DEPTH(2048)
 )
 udp_complete_inst (

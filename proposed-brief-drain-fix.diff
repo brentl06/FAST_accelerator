@@ -1,0 +1,99 @@
+diff --git a/orb_hardware/rtl/system_top/orb/brief/brief_engine.sv b/orb_hardware/rtl/system_top/orb/brief/brief_engine.sv
+index b177b2c..d09d799 100644
+--- a/orb_hardware/rtl/system_top/orb/brief/brief_engine.sv
++++ b/orb_hardware/rtl/system_top/orb/brief/brief_engine.sv
+@@ -12,6 +12,7 @@ module brief_engine (
+     input logic in_valid,
+     input logic keypoint_match,
+     output logic busy,
++    output logic computing,  // descriptor in flight (excludes the window-refill DRAIN)
+ 
+     output logic [255:0] out_descriptor,
+     output logic [5:0] out_angle,
+@@ -60,6 +61,9 @@ module brief_engine (
+ 
+     assign in_ready = (state == IDLE) && window_ready && !out_valid && !reset;
+     assign busy = (state != IDLE) || out_valid;
++    // DRAIN only refills the 37-column window and needs more pixels to finish,
++    // so it must not hold the frame controller busy after the last pixel.
++    assign computing = (state == DESCRIPTOR) || out_valid;
+     // Full-circle bin; odd quadrants reverse the magnitude-based sector index.
+     assign out_angle = {quadrant_saved, angle_saved ^ {4{quadrant_saved[0]}}};
+     // A match freezes the window already present before the accepting edge.
+diff --git a/orb_hardware/rtl/system_top/orb/orb_engine_top.sv b/orb_hardware/rtl/system_top/orb/orb_engine_top.sv
+index 5638b6b..c7dc035 100644
+--- a/orb_hardware/rtl/system_top/orb/orb_engine_top.sv
++++ b/orb_hardware/rtl/system_top/orb/orb_engine_top.sv
+@@ -54,7 +54,7 @@ module orb_pyramid_level #(
+     logic [8:0] kp_y;
+     logic [7:0] kp_score;
+     logic       kp_reset_busy;
+-    logic [BRIEF_ENGINES-1:0] brief_busy, brief_ready;
++    logic [BRIEF_ENGINES-1:0] brief_busy, brief_ready, brief_computing;
+     logic [BRIEF_ENGINES-1:0][288:0] result_data;
+     logic [6:0] pipeline_activity;
+ 
+@@ -66,7 +66,7 @@ module orb_pyramid_level #(
+     );
+ 
+     assign processing = (pipeline_activity != 0) || kp_valid || kp_reset_busy ||
+-                        (|brief_busy) || (|brief_valid) || descriptor_valid;
++                        (|brief_computing) || (|brief_valid) || descriptor_valid;
+ 
+     always_ff @(posedge clk) begin
+         if (reset)
+@@ -253,6 +253,7 @@ module orb_pyramid_level #(
+             .in_angle(orientation_sector), .in_quadrant(orientation_quadrant),
+             .sine(orientation_sin), .cosine(orientation_cos), .in_score(kp_score),
+             .keypoint_match(brief_start[engine]), .busy(brief_busy[engine]),
++            .computing(brief_computing[engine]),
+             .out_descriptor(brief_descriptor[engine]), .out_valid(brief_valid[engine]),
+             .out_angle(brief_angle[engine]),
+             .out_ready(brief_ready[engine])
+diff --git a/orb_hardware/rtl/system_top/system_top.sv b/orb_hardware/rtl/system_top/system_top.sv
+index 1bffb47..6a1bda7 100644
+--- a/orb_hardware/rtl/system_top/system_top.sv
++++ b/orb_hardware/rtl/system_top/system_top.sv
+@@ -13,7 +13,8 @@ module system_top #(
+     parameter bit CAMERA_SWAP_UV = 0,
+     // Capture watchdog: CAPTURE is forced to DRAIN after 2^(WD_BITS-1) clocks.
+     // Default 24 -> 2^23 = 8,388,608 cycles = 83.9 ms at 100 MHz (~2.6 VGA frames).
+-    parameter int WD_BITS = 24
++    parameter int WD_BITS = 24,
++    parameter int DRAIN_WD_BITS = 21   // DRAIN escape after 2^20 clk = 10.5 ms
+ )(
+     input logic clk,
+     input logic reset,
+@@ -64,6 +65,8 @@ module system_top #(
+     logic end_or_timeout_q;
+     logic capture_timeout_seen;
+     logic drain_q;
++    logic [DRAIN_WD_BITS-1:0] drain_timer;
++    logic drain_timeout_q;
+ 
+     typedef enum logic [1:0] {IDLE, CAPTURE, DRAIN} frame_state_t;
+     frame_state_t frame_state;
+@@ -130,6 +133,13 @@ module system_top #(
+             capture_timer <= capture_timer + 1'b1;
+         end_or_timeout_q <= pixel_frame_end | capture_timer[WD_BITS-1];
+         drain_q <= frame_state == DRAIN;
++        // General escape: DRAIN that never idles (any ORB-side latch) exits once
++        // the descriptor output is empty, so no descriptor is cut mid-packet.
++        if (reset || frame_state != DRAIN)
++            drain_timer <= '0;
++        else if (!drain_timer[DRAIN_WD_BITS-1])
++            drain_timer <= drain_timer + 1'b1;
++        drain_timeout_q <= drain_timer[DRAIN_WD_BITS-1] && descriptor_idle;
+         if (reset)
+             capture_timeout_seen <= 1'b0;
+         else if (frame_state == CAPTURE && capture_timer[WD_BITS-1])
+@@ -166,6 +176,9 @@ module system_top #(
+                         end else begin
+                             idle_count <= idle_count + 1'b1;
+                         end
++                    end else if (drain_timeout_q) begin
++                        frame_state <= IDLE;
++                        frame_done <= 1'b1;
+                     end else begin
+                         idle_count <= '0;
+                     end
