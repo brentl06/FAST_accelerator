@@ -64,7 +64,14 @@ module orb_udp_board_top #(
         if (reset) clock_divider <= '0;
         else clock_divider <= clock_divider + 1'b1;
     end
-    assign STATUS = {network_error_sticky, marker_overflow, frame_busy, camera_overflow, descriptor_count, descriptor_checksum[3:0]};
+    // Scanned, human-readable display on the same STATUS pins (see ssd_status.sv).
+    ssd_status display (
+        .clk(CLK100MHZ), .reset(network_reset),
+        .descriptor_count(descriptor_count), .frame_done(frame_done),
+        .network_error(network_error_sticky), .marker_overflow(marker_overflow),
+        .frame_busy(frame_busy), .camera_overflow(camera_overflow),
+        .status(STATUS)
+    );
 
     BUFG camera_clock_buffer (.I(clock_divider[1]), .O(camera_clock));
     ODDR #(.DDR_CLK_EDGE("SAME_EDGE")) camera_xclk_output (

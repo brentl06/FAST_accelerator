@@ -12,6 +12,7 @@ module brief_engine (
     input logic in_valid,
     input logic keypoint_match,
     output logic busy,
+    output logic computing,  // descriptor in flight (excludes the window-refill DRAIN)
 
     output logic [255:0] out_descriptor,
     output logic [5:0] out_angle,
@@ -60,6 +61,9 @@ module brief_engine (
 
     assign in_ready = (state == IDLE) && window_ready && !out_valid && !reset;
     assign busy = (state != IDLE) || out_valid;
+    // DRAIN only refills the 37-column window and needs more pixels to finish,
+    // so it must not hold the frame controller busy after the last pixel.
+    assign computing = (state == DESCRIPTOR) || out_valid;
     // Full-circle bin; odd quadrants reverse the magnitude-based sector index.
     assign out_angle = {quadrant_saved, angle_saved ^ {4{quadrant_saved[0]}}};
     // A match freezes the window already present before the accepting edge.

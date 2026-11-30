@@ -21,6 +21,7 @@ foreach constraint {lib/axis/syn/vivado/axis_async_fifo.tcl lib/axis/syn/vivado/
 report_utilization -file [file join $output utilization_synth.rpt]
 write_checkpoint -force [file join $output synthesized.dcp]
 if {[lsearch -exact $argv --route] >= 0} {
+    read_checkpoint -incremental C:/Users/joshr/projects/ORB-SLAM-on-FPGA/orb_test_output/udp_board_20261125_162208/routed.dcp
     opt_design
     place_design
     route_design

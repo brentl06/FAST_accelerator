@@ -54,7 +54,7 @@ module orb_pyramid_level #(
     logic [8:0] kp_y;
     logic [7:0] kp_score;
     logic       kp_reset_busy;
-    logic [BRIEF_ENGINES-1:0] brief_busy, brief_ready;
+    logic [BRIEF_ENGINES-1:0] brief_busy, brief_ready, brief_computing;
     logic [BRIEF_ENGINES-1:0][288:0] result_data;
     logic [6:0] pipeline_activity;
 
@@ -66,7 +66,7 @@ module orb_pyramid_level #(
     );
 
     assign processing = (pipeline_activity != 0) || kp_valid || kp_reset_busy ||
-                        (|brief_busy) || (|brief_valid) || descriptor_valid;
+                        (|brief_computing) || (|brief_valid) || descriptor_valid;
 
     always_ff @(posedge clk) begin
         if (reset)
@@ -253,6 +253,7 @@ module orb_pyramid_level #(
             .in_angle(orientation_sector), .in_quadrant(orientation_quadrant),
             .sine(orientation_sin), .cosine(orientation_cos), .in_score(kp_score),
             .keypoint_match(brief_start[engine]), .busy(brief_busy[engine]),
+            .computing(brief_computing[engine]),
             .out_descriptor(brief_descriptor[engine]), .out_valid(brief_valid[engine]),
             .out_angle(brief_angle[engine]),
             .out_ready(brief_ready[engine])

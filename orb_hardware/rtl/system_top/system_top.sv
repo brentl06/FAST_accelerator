@@ -13,7 +13,8 @@ module system_top #(
     parameter bit CAMERA_SWAP_UV = 0,
     // Capture watchdog: CAPTURE is forced to DRAIN after 2^(WD_BITS-1) clocks.
     // Default 24 -> 2^23 = 8,388,608 cycles = 83.9 ms at 100 MHz (~2.6 VGA frames).
-    parameter int WD_BITS = 24
+    parameter int WD_BITS = 24,
+    parameter int DRAIN_WD_BITS = 21   // DRAIN escape after 2^20 clk = 10.5 ms
 )(
     input logic clk,
     input logic reset,
@@ -64,6 +65,8 @@ module system_top #(
     logic end_or_timeout_q;
     logic capture_timeout_seen;
     logic drain_q;
+    logic [DRAIN_WD_BITS-1:0] drain_timer;
+    logic drain_timeout_q;
 
     typedef enum logic [1:0] {IDLE, CAPTURE, DRAIN} frame_state_t;
     frame_state_t frame_state;
@@ -130,6 +133,13 @@ module system_top #(
             capture_timer <= capture_timer + 1'b1;
         end_or_timeout_q <= pixel_frame_end | capture_timer[WD_BITS-1];
         drain_q <= frame_state == DRAIN;
+        // General escape: DRAIN that never idles (any ORB-side latch) exits once
+        // the descriptor output is empty, so no descriptor is cut mid-packet.
+        if (reset || frame_state != DRAIN)
+            drain_timer <= '0;
+        else if (!drain_timer[DRAIN_WD_BITS-1])
+            drain_timer <= drain_timer + 1'b1;
+        drain_timeout_q <= drain_timer[DRAIN_WD_BITS-1] && descriptor_idle;
         if (reset)
             capture_timeout_seen <= 1'b0;
         else if (frame_state == CAPTURE && capture_timer[WD_BITS-1])
@@ -166,6 +176,9 @@ module system_top #(
                         end else begin
                             idle_count <= idle_count + 1'b1;
                         end
+                    end else if (drain_timeout_q) begin
+                        frame_state <= IDLE;
+                        frame_done <= 1'b1;
                     end else begin
                         idle_count <= '0;
                     end
