@@ -1,0 +1,83 @@
+From a9760d73039e8c76e55e07953e91bad7d36f1b67 Mon Sep 17 00:00:00 2001
+From: Josh Rodriguez <jorshcr@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 13:21:57 -0800
+Subject: [PATCH] Flush unreachable keypoints in DRAIN so a truncated frame
+ cannot deadlock the frame controller
+
+---
+ orb_hardware/rtl/system_top/orb/orb_engine_top.sv | 9 ++++++++-
+ orb_hardware/rtl/system_top/system_top.sv         | 3 +++
+ orb_hardware/tb/fast_detector_tb.sv               | 2 +-
+ 3 files changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/orb_hardware/rtl/system_top/orb/orb_engine_top.sv b/orb_hardware/rtl/system_top/orb/orb_engine_top.sv
+index 3fdaafd..5638b6b 100644
+--- a/orb_hardware/rtl/system_top/orb/orb_engine_top.sv
++++ b/orb_hardware/rtl/system_top/orb/orb_engine_top.sv
+@@ -13,6 +13,7 @@ module orb_pyramid_level #(
+     input  logic [9:0] in_x,
+     input  logic [8:0] in_y,
+     input  logic [7:0] threshold,
++    input  logic drain,          // registered: frame controller is in DRAIN
+ 
+     output logic kp_overflow,
+     output logic [BRIEF_ENGINES-1:0] brief_valid,
+@@ -196,7 +197,13 @@ module orb_pyramid_level #(
+     assign keypoint_stale = kp_valid && orientation_valid &&
+                            ((kp_y < orientation_y) ||
+                             ((kp_y == orientation_y) && (kp_x < orientation_x)));
+-    assign kp_ready = !reset && (keypoint_matches || keypoint_stale);
++    // In DRAIN, once this level's pixel pipeline is empty no more orientation
++    // tags will arrive, so any queued keypoint is unreachable: discard it.
++    // Without this a truncated frame leaves kp_valid high and DRAIN never exits.
++    logic kp_flush;
++    always_ff @(posedge clk)
++        kp_flush <= !reset && drain && (pipeline_activity == 0) && !in_valid;
++    assign kp_ready = !reset && (keypoint_matches || keypoint_stale || kp_flush);
+ 
+     always_comb begin
+         brief_available = 1'b0;
+diff --git a/orb_hardware/rtl/system_top/system_top.sv b/orb_hardware/rtl/system_top/system_top.sv
+index fdc1637..1bffb47 100644
+--- a/orb_hardware/rtl/system_top/system_top.sv
++++ b/orb_hardware/rtl/system_top/system_top.sv
+@@ -63,6 +63,7 @@ module system_top #(
+     logic [WD_BITS-1:0] capture_timer;
+     logic end_or_timeout_q;
+     logic capture_timeout_seen;
++    logic drain_q;
+ 
+     typedef enum logic [1:0] {IDLE, CAPTURE, DRAIN} frame_state_t;
+     frame_state_t frame_state;
+@@ -98,6 +99,7 @@ module system_top #(
+             .in_valid(level == 0 ? pixel_valid : in_valid[level]),
+             .in_x(level == 0 ? pixel_x : in_x[level]),
+             .in_y(level == 0 ? pixel_y : in_y[level]), .threshold(threshold[level]),
++            .drain(drain_q),
+             .kp_overflow(kp_overflow[level]), .brief_dropped(brief_dropped[level]),
+             .descriptor_valid(descriptor_valid[level]), .descriptor_ready(descriptor_ready[level]),
+             .descriptor_data(descriptor_data[level]), .descriptor_pos(descriptor_pos[level]),
+@@ -127,6 +129,7 @@ module system_top #(
+         else
+             capture_timer <= capture_timer + 1'b1;
+         end_or_timeout_q <= pixel_frame_end | capture_timer[WD_BITS-1];
++        drain_q <= frame_state == DRAIN;
+         if (reset)
+             capture_timeout_seen <= 1'b0;
+         else if (frame_state == CAPTURE && capture_timer[WD_BITS-1])
+diff --git a/orb_hardware/tb/fast_detector_tb.sv b/orb_hardware/tb/fast_detector_tb.sv
+index e340cce..e8a7570 100644
+--- a/orb_hardware/tb/fast_detector_tb.sv
++++ b/orb_hardware/tb/fast_detector_tb.sv
+@@ -88,7 +88,7 @@ module fast_detector_tb;
+     orb_pyramid_level #(.FRAME_WIDTH(W), .FRAME_HEIGHT(H)) dut (
+         .clk(clk), .reset(reset),
+         .in_pixel(pixel_in), .in_valid(pixel_valid), .in_x(col), .in_y(row),
+-        .threshold(threshold),
++        .threshold(threshold), .drain(1'b0),
+         .kp_overflow(kp_overflow), .descriptor_ready(1'b1)
+     );
+ 
+-- 
+2.47.3
+
