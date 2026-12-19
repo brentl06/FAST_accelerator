@@ -1,0 +1,349 @@
+{
+  "cpu": {
+    "model": "Intel(R) Xeon(R) Processor",
+    "cores": 8,
+    "has_avx512": true
+  },
+  "camera_fps": 30.0,
+  "hardware_latency_ms": 33.333333333333336,
+  "notes": [
+    "Box is a KVM Intel Xeon, 8 cores, AVX-512; Josh's laptop will differ.",
+    "TrackMonocular time excludes the local-mapping and loop-closing threads.",
+    "FPGA extract_ms is host ingest only (descriptor unpack); silicon extraction is off-host.",
+    "System fps for FPGA = min(host fps, 30). Latency \u2248 33 ms hardware + host track ms.",
+    "EuRoC MH_01 images are centre-cropped 752x480 \u2192 640x480 (cx -= 56), same as the prior FPGA bench.",
+    "FPGA path uses 3 levels at 1.2 (2/2/1 RTL model); L2 drops were 40\u201357% in the earlier bench."
+  ],
+  "rows": [
+    {
+      "job": "tum_opencv_8lvl",
+      "sequence": "TUM fr1_xyz",
+      "config": "OpenCV 8-lvl (stock)",
+      "kind": "opencv",
+      "n": 798,
+      "n_ok": 753,
+      "n_lost": 0,
+      "n_init": 45,
+      "track": {
+        "mean": 13.9435,
+        "median": 13.2396,
+        "p95": 21.6083,
+        "max": 45.5457
+      },
+      "extract": {
+        "mean": 8.0751,
+        "median": 7.9402,
+        "p95": 9.9168,
+        "max": 14.2422
+      },
+      "rest": {
+        "mean": 5.8684,
+        "median": 5.2882,
+        "p95": 12.2718,
+        "max": 34.5125
+      },
+      "track_ok": {
+        "mean": 13.5056,
+        "median": 13.1577,
+        "p95": 17.2596,
+        "max": 45.5457
+      },
+      "extract_ok": {
+        "mean": 7.9508,
+        "median": 7.8905,
+        "p95": 9.5452,
+        "max": 14.2422
+      },
+      "rest_ok": {
+        "mean": 5.5548,
+        "median": 5.2295,
+        "p95": 8.3198,
+        "max": 34.5125
+      },
+      "host_fps": 71.71790722751247,
+      "host_fps_ok": 74.04334738506545,
+      "sys_fps": 71.71790722751247,
+      "sys_fps_ok": 74.04334738506545,
+      "sys_latency_ms": 13.943518971177944,
+      "sys_latency_ms_ok": 13.505602262948207,
+      "ate_rmse_cm": 0.9395986996261593,
+      "ate_n": 751,
+      "ate_err": null
+    },
+    {
+      "job": "tum_opencv_3lvl",
+      "sequence": "TUM fr1_xyz",
+      "config": "OpenCV 3-lvl (fair)",
+      "kind": "opencv",
+      "n": 798,
+      "n_ok": 766,
+      "n_lost": 0,
+      "n_init": 32,
+      "track": {
+        "mean": 11.6135,
+        "median": 10.7021,
+        "p95": 18.7754,
+        "max": 43.6098
+      },
+      "extract": {
+        "mean": 6.0318,
+        "median": 5.8914,
+        "p95": 7.5616,
+        "max": 14.3575
+      },
+      "rest": {
+        "mean": 5.5818,
+        "median": 4.8271,
+        "p95": 12.4317,
+        "max": 32.822
+      },
+      "track_ok": {
+        "mean": 11.0665,
+        "median": 10.6149,
+        "p95": 14.9952,
+        "max": 39.8313
+      },
+      "extract_ok": {
+        "mean": 5.9603,
+        "median": 5.8621,
+        "p95": 7.3533,
+        "max": 14.089
+      },
+      "rest_ok": {
+        "mean": 5.1062,
+        "median": 4.7767,
+        "p95": 8.3858,
+        "max": 32.822
+      },
+      "host_fps": 86.10635422090229,
+      "host_fps_ok": 90.3628584223241,
+      "sys_fps": 86.10635422090229,
+      "sys_fps_ok": 90.3628584223241,
+      "sys_latency_ms": 11.613544773182957,
+      "sys_latency_ms_ok": 11.066493661879896,
+      "ate_rmse_cm": 0.9911367533920116,
+      "ate_n": 764,
+      "ate_err": null
+    },
+    {
+      "job": "tum_fpga",
+      "sequence": "TUM fr1_xyz",
+      "config": "FPGA host (ingest)",
+      "kind": "fpga",
+      "n": 798,
+      "n_ok": 597,
+      "n_lost": 3,
+      "n_init": 198,
+      "track": {
+        "mean": 12.7362,
+        "median": 8.3711,
+        "p95": 37.0403,
+        "max": 57.2684
+      },
+      "extract": {
+        "mean": 0.0218,
+        "median": 0.0185,
+        "p95": 0.0399,
+        "max": 0.1468
+      },
+      "rest": {
+        "mean": 12.7144,
+        "median": 8.3538,
+        "p95": 36.9994,
+        "max": 57.2351
+      },
+      "track_ok": {
+        "mean": 7.671,
+        "median": 7.0321,
+        "p95": 15.3238,
+        "max": 43.1396
+      },
+      "extract_ok": {
+        "mean": 0.0182,
+        "median": 0.0161,
+        "p95": 0.0319,
+        "max": 0.0894
+      },
+      "rest_ok": {
+        "mean": 7.6528,
+        "median": 7.0205,
+        "p95": 15.2963,
+        "max": 43.1098
+      },
+      "host_fps": 78.5162969858602,
+      "host_fps_ok": 130.36134109632746,
+      "sys_fps": 30.0,
+      "sys_fps_ok": 30.0,
+      "sys_latency_ms": 46.06954273684211,
+      "sys_latency_ms_ok": 41.00431916080402,
+      "ate_rmse_cm": 1.5337619261980728,
+      "ate_n": 571,
+      "ate_err": null
+    },
+    {
+      "job": "euroc_opencv_8lvl",
+      "sequence": "EuRoC MH_01",
+      "config": "OpenCV 8-lvl (stock)",
+      "kind": "opencv",
+      "n": 3682,
+      "n_ok": 3656,
+      "n_lost": 0,
+      "n_init": 26,
+      "track": {
+        "mean": 16.1,
+        "median": 14.4148,
+        "p95": 22.8536,
+        "max": 75.7905
+      },
+      "extract": {
+        "mean": 9.1095,
+        "median": 9.0651,
+        "p95": 11.2272,
+        "max": 20.0694
+      },
+      "rest": {
+        "mean": 6.9905,
+        "median": 5.4549,
+        "p95": 12.3516,
+        "max": 65.599
+      },
+      "track_ok": {
+        "mean": 16.0931,
+        "median": 14.4185,
+        "p95": 22.8196,
+        "max": 75.7905
+      },
+      "extract_ok": {
+        "mean": 9.0917,
+        "median": 9.0524,
+        "p95": 11.176,
+        "max": 20.0694
+      },
+      "rest_ok": {
+        "mean": 7.0014,
+        "median": 5.4707,
+        "p95": 12.3336,
+        "max": 65.599
+      },
+      "host_fps": 62.11166905735715,
+      "host_fps_ok": 62.138408528600195,
+      "sys_fps": 62.11166905735715,
+      "sys_fps_ok": 62.138408528600195,
+      "sys_latency_ms": 16.100034263715372,
+      "sys_latency_ms_ok": 16.093106078501094,
+      "ate_rmse_cm": 3.8046762875268216,
+      "ate_n": 3635,
+      "ate_err": null
+    },
+    {
+      "job": "euroc_opencv_3lvl",
+      "sequence": "EuRoC MH_01",
+      "config": "OpenCV 3-lvl (fair)",
+      "kind": "opencv",
+      "n": 3682,
+      "n_ok": 3646,
+      "n_lost": 34,
+      "n_init": 2,
+      "track": {
+        "mean": 12.7651,
+        "median": 11.0208,
+        "p95": 19.1156,
+        "max": 58.5549
+      },
+      "extract": {
+        "mean": 6.7311,
+        "median": 6.6657,
+        "p95": 8.037,
+        "max": 23.2675
+      },
+      "rest": {
+        "mean": 6.0341,
+        "median": 4.629,
+        "p95": 11.8673,
+        "max": 48.25
+      },
+      "track_ok": {
+        "mean": 12.7459,
+        "median": 10.9861,
+        "p95": 19.015,
+        "max": 58.5549
+      },
+      "extract_ok": {
+        "mean": 6.7205,
+        "median": 6.6536,
+        "p95": 8.0149,
+        "max": 23.2675
+      },
+      "rest_ok": {
+        "mean": 6.0254,
+        "median": 4.6306,
+        "p95": 11.7854,
+        "max": 48.25
+      },
+      "host_fps": 78.33847146875,
+      "host_fps_ok": 78.45665925696225,
+      "sys_fps": 78.33847146875,
+      "sys_fps_ok": 78.45665925696225,
+      "sys_latency_ms": 12.765120141499187,
+      "sys_latency_ms_ok": 12.745890654415799,
+      "ate_rmse_cm": 3.734820140514436,
+      "ate_n": 3623,
+      "ate_err": null
+    },
+    {
+      "job": "euroc_fpga",
+      "sequence": "EuRoC MH_01",
+      "config": "FPGA host (ingest)",
+      "kind": "fpga",
+      "n": 3682,
+      "n_ok": 3282,
+      "n_lost": 393,
+      "n_init": 7,
+      "track": {
+        "mean": 9.4312,
+        "median": 7.1498,
+        "p95": 20.1338,
+        "max": 97.3048
+      },
+      "extract": {
+        "mean": 0.0278,
+        "median": 0.0251,
+        "p95": 0.047,
+        "max": 0.2658
+      },
+      "rest": {
+        "mean": 9.4034,
+        "median": 7.1231,
+        "p95": 20.0976,
+        "max": 97.2793
+      },
+      "track_ok": {
+        "mean": 9.4194,
+        "median": 6.6859,
+        "p95": 20.3165,
+        "max": 97.3048
+      },
+      "extract_ok": {
+        "mean": 0.0281,
+        "median": 0.0251,
+        "p95": 0.0473,
+        "max": 0.2658
+      },
+      "rest_ok": {
+        "mean": 9.3913,
+        "median": 6.6506,
+        "p95": 20.2748,
+        "max": 97.2793
+      },
+      "host_fps": 106.0306736099978,
+      "host_fps_ok": 106.16354217660034,
+      "sys_fps": 30.0,
+      "sys_fps_ok": 30.0,
+      "sys_latency_ms": 42.764566446858595,
+      "sys_latency_ms_ok": 42.75276282388788,
+      "ate_rmse_cm": 4.608001457387485,
+      "ate_n": 3247,
+      "ate_err": null
+    }
+  ]
+}

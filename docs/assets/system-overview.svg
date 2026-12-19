@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="372" viewBox="0 0 900 372" role="img" aria-labelledby="title description">
+  <title id="title">ORB-SLAM system architecture</title>
+  <desc id="description">The OV7670 camera streams pixels to the Nexys A7 FPGA. Camera capture and a three-level image pyramid feed the ORB stages. The FPGA sends features over UDP to the host PC, where ORB-SLAM2 tracks the camera and builds the map.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0 0L8 4L0 8Z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="898" height="370" rx="16" fill="#fcfcfc" stroke="#cbd5e1"/>
+  <g font-family="DejaVu Sans, Arial, sans-serif" fill="#172534">
+    <rect x="24" y="135" width="145" height="92" rx="10" fill="#edf2f6" stroke="#94a3b8"/>
+    <text x="96" y="172" text-anchor="middle" font-size="19" font-weight="700">OV7670</text>
+    <text x="96" y="197" text-anchor="middle" font-size="16">Camera</text>
+    <rect x="244" y="26" width="404" height="320" rx="12" fill="#eaf2f8" stroke="#295980" stroke-width="2"/>
+    <path d="M244 72V38a12 12 0 0 1 12-12h380a12 12 0 0 1 12 12v34Z" fill="#295980"/>
+    <text x="446" y="56" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">Nexys A7-100T FPGA</text>
+    <rect x="268" y="91" width="356" height="48" rx="7" fill="#fff" stroke="#82a1ba"/>
+    <text x="446" y="121" text-anchor="middle" font-size="16">Camera capture → three-level image pyramid</text>
+    <rect x="268" y="160" width="356" height="103" rx="7" fill="#fff" stroke="#82a1ba"/>
+    <text x="446" y="186" text-anchor="middle" font-size="16" font-weight="700">ORB extraction at each pyramid level</text>
+    <text x="446" y="212" text-anchor="middle" font-size="15">FAST + non-maximum suppression</text>
+    <text x="446" y="237" text-anchor="middle" font-size="15">Patch filtering, orientation, rotated BRIEF</text>
+    <rect x="268" y="284" width="356" height="40" rx="7" fill="#fff" stroke="#82a1ba"/>
+    <text x="446" y="309" text-anchor="middle" font-size="16">Feature buffering and UDP output</text>
+    <rect x="728" y="100" width="148" height="187" rx="10" fill="#fff5dc" stroke="#dfa109" stroke-width="2"/>
+    <path d="M728 142v-32a10 10 0 0 1 10-10h128a10 10 0 0 1 10 10v32Z" fill="#dfa109"/>
+    <text x="802" y="127" text-anchor="middle" font-size="19" font-weight="700">Host PC</text>
+    <text x="802" y="170" text-anchor="middle" font-size="15">Unpack features</text>
+    <path d="M752 184h100" stroke="#d9b65c"/>
+    <text x="802" y="208" text-anchor="middle" font-size="16" font-weight="700">ORB-SLAM2</text>
+    <text x="802" y="231" text-anchor="middle" font-size="14">Camera tracking</text>
+    <text x="802" y="251" text-anchor="middle" font-size="14">Local mapping</text>
+    <text x="802" y="271" text-anchor="middle" font-size="14">Loop closing</text>
+    <g fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)">
+      <path d="M170 181h37v-66h59"/>
+      <path d="M446 140v18"/>
+      <path d="M446 264v18"/>
+      <path d="M625 304h66V165h35"/>
+    </g>
+    <text x="197" y="205" text-anchor="middle" font-size="14">Pixels</text>
+    <text x="684" y="327" text-anchor="middle" font-size="14">UDP features</text>
+  </g>
+</svg>
