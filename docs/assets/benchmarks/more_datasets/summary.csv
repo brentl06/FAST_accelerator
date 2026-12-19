@@ -1,0 +1,13 @@
+sequence,config,runs,ate_m_mean (EuRoC/KITTI),e_align_mean (monoVO),tracked_pct,lost_frames_mean,fps_mean,total_ms_mean,keypoints_mean,drop_pct_all
+euroc_MH01,fpga_221_v3,2,0.037,,100.0,0,26.5,37.7,3441,28.8
+euroc_MH01,opencv_3lvl_3400,2,0.036,,99.9,0,29.5,34.0,3365,
+euroc_MH01,opencv_8lvl,2,0.038,,99.7,8,50.7,19.8,1008,
+euroc_V102,fpga_221_v3,2,0.062,,92.3,15,49.2,20.3,1292,26.0
+euroc_V102,opencv_3lvl_1300,2,0.063,,94.3,1,57.5,17.4,1329,
+euroc_V102,opencv_8lvl,2,0.060,,92.5,0,59.6,16.8,1071,
+kitti_07r,fpga_221_v3,2,5.919,,80.7,206,67.8,15.0,1630,40.4
+kitti_07r,opencv_3lvl_1600,2,2.875,,97.4,0,87.5,11.4,1624,
+kitti_07r,opencv_8lvl,2,6.766,,93.6,0,99.1,10.1,1001,
+monovo_01,fpga_221_v3,2,,,41.2,2750,84.2,11.9,1087,23.0
+monovo_01,opencv_3lvl_1100,2,,78.479,99.2,0,97.2,10.3,1071,
+monovo_01,opencv_8lvl,2,,12.802,92.7,0,81.5,12.3,1065,

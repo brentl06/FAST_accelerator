@@ -1,0 +1,1093 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 08a8af4..4a65c12 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -15,9 +15,9 @@ include(CheckCXXCompilerFlag)
+ CHECK_CXX_COMPILER_FLAG("-std=c++11" COMPILER_SUPPORTS_CXX11)
+ CHECK_CXX_COMPILER_FLAG("-std=c++0x" COMPILER_SUPPORTS_CXX0X)
+ if(COMPILER_SUPPORTS_CXX11)
+-   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
++   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17")
+    add_definitions(-DCOMPILEDWITHC11)
+-   message(STATUS "Using flag -std=c++11.")
++   message(STATUS "Using flag -std=c++17.")
+ elseif(COMPILER_SUPPORTS_CXX0X)
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++0x")
+    add_definitions(-DCOMPILEDWITHC0X)
+@@ -28,15 +28,15 @@ endif()
+ 
+ LIST(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake_modules)
+ 
+-find_package(OpenCV 3.0 QUIET)
++find_package(OpenCV 4 QUIET)
+ if(NOT OpenCV_FOUND)
+-   find_package(OpenCV 2.4.3 QUIET)
++   find_package(OpenCV 4 QUIET)
+    if(NOT OpenCV_FOUND)
+       message(FATAL_ERROR "OpenCV > 2.4.3 not found.")
+    endif()
+ endif()
+ 
+-find_package(Eigen3 3.1.0 REQUIRED)
++find_package(Eigen3 3.1.0 REQUIRED NO_MODULE)
+ find_package(Pangolin REQUIRED)
+ 
+ include_directories(
+@@ -54,6 +54,7 @@ src/Tracking.cc
+ src/LocalMapping.cc
+ src/LoopClosing.cc
+ src/ORBextractor.cc
++src/fpga_orb_model.cc
+ src/ORBmatcher.cc
+ src/FrameDrawer.cc
+ src/Converter.cc
+@@ -110,4 +111,3 @@ target_link_libraries(mono_kitti ${PROJECT_NAME})
+ add_executable(mono_euroc
+ Examples/Monocular/mono_euroc.cc)
+ target_link_libraries(mono_euroc ${PROJECT_NAME})
+-
+diff --git a/Examples/Monocular/mono_euroc.cc b/Examples/Monocular/mono_euroc.cc
+index 4bcb90f..65e494e 100644
+--- a/Examples/Monocular/mono_euroc.cc
++++ b/Examples/Monocular/mono_euroc.cc
+@@ -19,6 +19,7 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -70,7 +71,7 @@ int main(int argc, char **argv)
+     for(int ni=0; ni<nImages; ni++)
+     {
+         // Read image from file
+-        im = cv::imread(vstrImageFilenames[ni],CV_LOAD_IMAGE_UNCHANGED);
++        im = cv::imread(vstrImageFilenames[ni],cv::IMREAD_UNCHANGED);
+         double tframe = vTimestamps[ni];
+ 
+         if(im.empty())
+diff --git a/Examples/Monocular/mono_kitti.cc b/Examples/Monocular/mono_kitti.cc
+index f2f7b3e..d21fd88 100644
+--- a/Examples/Monocular/mono_kitti.cc
++++ b/Examples/Monocular/mono_kitti.cc
+@@ -19,6 +19,7 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -65,7 +66,7 @@ int main(int argc, char **argv)
+     for(int ni=0; ni<nImages; ni++)
+     {
+         // Read image from file
+-        im = cv::imread(vstrImageFilenames[ni],CV_LOAD_IMAGE_UNCHANGED);
++        im = cv::imread(vstrImageFilenames[ni],cv::IMREAD_UNCHANGED);
+         double tframe = vTimestamps[ni];
+ 
+         if(im.empty())
+diff --git a/Examples/Monocular/mono_tum.cc b/Examples/Monocular/mono_tum.cc
+index 09a2afc..df3aad1 100644
+--- a/Examples/Monocular/mono_tum.cc
++++ b/Examples/Monocular/mono_tum.cc
+@@ -19,6 +19,7 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -65,7 +66,7 @@ int main(int argc, char **argv)
+     for(int ni=0; ni<nImages; ni++)
+     {
+         // Read image from file
+-        im = cv::imread(string(argv[3])+"/"+vstrImageFilenames[ni],CV_LOAD_IMAGE_UNCHANGED);
++        im = cv::imread(string(argv[3])+"/"+vstrImageFilenames[ni],cv::IMREAD_UNCHANGED);
+         double tframe = vTimestamps[ni];
+ 
+         if(im.empty())
+@@ -121,6 +122,7 @@ int main(int argc, char **argv)
+ 
+     // Save camera trajectory
+     SLAM.SaveKeyFrameTrajectoryTUM("KeyFrameTrajectory.txt");
++    SLAM.SaveTrajectoryTUM("FrameTrajectory.txt");
+ 
+     return 0;
+ }
+diff --git a/Examples/RGB-D/rgbd_tum.cc b/Examples/RGB-D/rgbd_tum.cc
+index 001199d..36165ba 100644
+--- a/Examples/RGB-D/rgbd_tum.cc
++++ b/Examples/RGB-D/rgbd_tum.cc
+@@ -19,6 +19,7 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -77,8 +78,8 @@ int main(int argc, char **argv)
+     for(int ni=0; ni<nImages; ni++)
+     {
+         // Read image and depthmap from file
+-        imRGB = cv::imread(string(argv[3])+"/"+vstrImageFilenamesRGB[ni],CV_LOAD_IMAGE_UNCHANGED);
+-        imD = cv::imread(string(argv[3])+"/"+vstrImageFilenamesD[ni],CV_LOAD_IMAGE_UNCHANGED);
++        imRGB = cv::imread(string(argv[3])+"/"+vstrImageFilenamesRGB[ni],cv::IMREAD_UNCHANGED);
++        imD = cv::imread(string(argv[3])+"/"+vstrImageFilenamesD[ni],cv::IMREAD_UNCHANGED);
+         double tframe = vTimestamps[ni];
+ 
+         if(imRGB.empty())
+diff --git a/Examples/Stereo/stereo_euroc.cc b/Examples/Stereo/stereo_euroc.cc
+index 6bc09c5..a864df5 100644
+--- a/Examples/Stereo/stereo_euroc.cc
++++ b/Examples/Stereo/stereo_euroc.cc
+@@ -19,6 +19,7 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -116,8 +117,8 @@ int main(int argc, char **argv)
+     for(int ni=0; ni<nImages; ni++)
+     {
+         // Read left and right images from file
+-        imLeft = cv::imread(vstrImageLeft[ni],CV_LOAD_IMAGE_UNCHANGED);
+-        imRight = cv::imread(vstrImageRight[ni],CV_LOAD_IMAGE_UNCHANGED);
++        imLeft = cv::imread(vstrImageLeft[ni],cv::IMREAD_UNCHANGED);
++        imRight = cv::imread(vstrImageRight[ni],cv::IMREAD_UNCHANGED);
+ 
+         if(imLeft.empty())
+         {
+diff --git a/Examples/Stereo/stereo_kitti.cc b/Examples/Stereo/stereo_kitti.cc
+index cb8bc40..0784432 100644
+--- a/Examples/Stereo/stereo_kitti.cc
++++ b/Examples/Stereo/stereo_kitti.cc
+@@ -19,6 +19,7 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -66,8 +67,8 @@ int main(int argc, char **argv)
+     for(int ni=0; ni<nImages; ni++)
+     {
+         // Read left and right images from file
+-        imLeft = cv::imread(vstrImageLeft[ni],CV_LOAD_IMAGE_UNCHANGED);
+-        imRight = cv::imread(vstrImageRight[ni],CV_LOAD_IMAGE_UNCHANGED);
++        imLeft = cv::imread(vstrImageLeft[ni],cv::IMREAD_UNCHANGED);
++        imRight = cv::imread(vstrImageRight[ni],cv::IMREAD_UNCHANGED);
+         double tframe = vTimestamps[ni];
+ 
+         if(imLeft.empty())
+diff --git a/Thirdparty/DBoW2/CMakeLists.txt b/Thirdparty/DBoW2/CMakeLists.txt
+index 0eb5126..bc63ba1 100644
+--- a/Thirdparty/DBoW2/CMakeLists.txt
++++ b/Thirdparty/DBoW2/CMakeLists.txt
+@@ -24,9 +24,9 @@ set(SRCS_DUTILS
+   DUtils/Random.cpp
+   DUtils/Timestamp.cpp)
+ 
+-find_package(OpenCV 3.0 QUIET)
++find_package(OpenCV 4 QUIET)
+ if(NOT OpenCV_FOUND)
+-   find_package(OpenCV 2.4.3 QUIET)
++   find_package(OpenCV 4 QUIET)
+    if(NOT OpenCV_FOUND)
+       message(FATAL_ERROR "OpenCV > 2.4.3 not found.")
+    endif()
+diff --git a/include/LoopClosing.h b/include/LoopClosing.h
+index 7eb0416..46ae7e0 100644
+--- a/include/LoopClosing.h
++++ b/include/LoopClosing.h
+@@ -47,7 +47,7 @@ public:
+ 
+     typedef pair<set<KeyFrame*>,int> ConsistentGroup;    
+     typedef map<KeyFrame*,g2o::Sim3,std::less<KeyFrame*>,
+-        Eigen::aligned_allocator<std::pair<const KeyFrame*, g2o::Sim3> > > KeyFrameAndPose;
++        Eigen::aligned_allocator<std::pair<KeyFrame* const, g2o::Sim3> > > KeyFrameAndPose;
+ 
+ public:
+ 
+@@ -143,7 +143,7 @@ protected:
+     bool mbFixScale;
+ 
+ 
+-    bool mnFullBAIdx;
++    int mnFullBAIdx;
+ };
+ 
+ } //namespace ORB_SLAM
+diff --git a/include/ORBextractor.h b/include/ORBextractor.h
+index 66e8e7a..878cb5a 100644
+--- a/include/ORBextractor.h
++++ b/include/ORBextractor.h
+@@ -23,7 +23,8 @@
+ 
+ #include <vector>
+ #include <list>
+-#include <opencv/cv.h>
++#include <opencv2/opencv.hpp>
++#include "fpga_orb_model.h"
+ 
+ 
+ namespace ORB_SLAM2
+@@ -84,7 +85,13 @@ public:
+ 
+     std::vector<cv::Mat> mvImagePyramid;
+ 
++    // FPGA front-end model: ORBextractor.fpga: 1 in the settings file.
++    void EnableFpgaModel();
++    bool mbFpga = false;
++
+ protected:
++    void ExtractStock(cv::InputArray image, cv::InputArray mask, std::vector<cv::KeyPoint>& keypoints, cv::OutputArray descriptors);
++    void ExtractFpga(const cv::Mat& image, std::vector<cv::KeyPoint>& keypoints, cv::OutputArray descriptors);
+ 
+     void ComputePyramid(cv::Mat image);
+     void ComputeKeyPointsOctTree(std::vector<std::vector<cv::KeyPoint> >& allKeypoints);    
+diff --git a/include/PnPsolver.h b/include/PnPsolver.h
+index f92544f..120f842 100644
+--- a/include/PnPsolver.h
++++ b/include/PnPsolver.h
+@@ -52,6 +52,7 @@
+ #define PNPSOLVER_H
+ 
+ #include <opencv2/core/core.hpp>
++#include <opencv2/core/core_c.h>
+ #include "MapPoint.h"
+ #include "Frame.h"
+ 
+diff --git a/include/fpga_brief_pattern.h b/include/fpga_brief_pattern.h
+new file mode 100644
+index 0000000..10650c2
+--- /dev/null
++++ b/include/fpga_brief_pattern.h
+@@ -0,0 +1,260 @@
++// BRIEF pairs (xa,ya,xb,yb) from jorshcr/ORB-SLAM-on-FPGA orb_hardware/rtl/common/brief_pattern.sv
++// (OpenCV bit_pattern_31_, same as ORB-SLAM2); unchanged through orb-slam-rebuild @ 774ab9e.
++#pragma once
++static const int FPGA_BRIEF_PAIRS[256][4] = {
++{8,-3,9,5},
++{4,2,7,-12},
++{-11,9,-8,2},
++{7,-12,12,-13},
++{2,-13,2,12},
++{1,-7,1,6},
++{-2,-10,-2,-4},
++{-13,-13,-11,-8},
++{-13,-3,-12,-9},
++{10,4,11,9},
++{-13,-8,-8,-9},
++{-11,7,-9,12},
++{7,7,12,6},
++{-4,-5,-3,0},
++{-13,2,-12,-3},
++{-9,0,-7,5},
++{12,-6,12,-1},
++{-3,6,-2,12},
++{-6,-13,-4,-8},
++{11,-13,12,-8},
++{4,7,5,1},
++{5,-3,10,-3},
++{3,-7,6,12},
++{-8,-7,-6,-2},
++{-2,11,-1,-10},
++{-13,12,-8,10},
++{-7,3,-5,-3},
++{-4,2,-3,7},
++{-10,-12,-6,11},
++{5,-12,6,-7},
++{5,-6,7,-1},
++{1,0,4,-5},
++{9,11,11,-13},
++{4,7,4,12},
++{2,-1,4,4},
++{-4,-12,-2,7},
++{-8,-5,-7,-10},
++{4,11,9,12},
++{0,-8,1,-13},
++{-13,-2,-8,2},
++{-3,-2,-2,3},
++{-6,9,-4,-9},
++{8,12,10,7},
++{0,9,1,3},
++{7,-5,11,-10},
++{-13,-6,-11,0},
++{10,7,12,1},
++{-6,-3,-6,12},
++{10,-9,12,-4},
++{-13,8,-8,-12},
++{-13,0,-8,-4},
++{3,3,7,8},
++{5,7,10,-7},
++{-1,7,1,-12},
++{3,-10,5,6},
++{2,-4,3,-10},
++{-13,0,-13,5},
++{-13,-7,-12,12},
++{-13,3,-11,8},
++{-7,12,-4,7},
++{6,-10,12,8},
++{-9,-1,-7,-6},
++{-2,-5,0,12},
++{-12,5,-7,5},
++{3,-10,8,-13},
++{-7,-7,-4,5},
++{-3,-2,-1,-7},
++{2,9,5,-11},
++{-11,-13,-5,-13},
++{-1,6,0,-1},
++{5,-3,5,2},
++{-4,-13,-4,12},
++{-9,-6,-9,6},
++{-12,-10,-8,-4},
++{10,2,12,-3},
++{7,12,12,12},
++{-7,-13,-6,5},
++{-4,9,-3,4},
++{7,-1,12,2},
++{-7,6,-5,1},
++{-13,11,-12,5},
++{-3,7,-2,-6},
++{7,-8,12,-7},
++{-13,-7,-11,-12},
++{1,-3,12,12},
++{2,-6,3,0},
++{-4,3,-2,-13},
++{-1,-13,1,9},
++{7,1,8,-6},
++{1,-1,3,12},
++{9,1,12,6},
++{-1,-9,-1,3},
++{-13,-13,-10,5},
++{7,7,10,12},
++{12,-5,12,9},
++{6,3,7,11},
++{5,-13,6,10},
++{2,-12,2,3},
++{3,8,4,-6},
++{2,6,12,-13},
++{9,-12,10,3},
++{-8,4,-7,9},
++{-11,12,-4,-6},
++{1,12,2,-8},
++{6,-9,7,-4},
++{2,3,3,-2},
++{6,3,11,0},
++{3,-3,8,-8},
++{7,8,9,3},
++{-11,-5,-6,-4},
++{-10,11,-5,10},
++{-5,-8,-3,12},
++{-10,5,-9,0},
++{8,-1,12,-6},
++{4,-6,6,-11},
++{-10,12,-8,7},
++{4,-2,6,7},
++{-2,0,-2,12},
++{-5,-8,-5,2},
++{7,-6,10,12},
++{-9,-13,-8,-8},
++{-5,-13,-5,-2},
++{8,-8,9,-13},
++{-9,-11,-9,0},
++{1,-8,1,-2},
++{7,-4,9,1},
++{-2,1,-1,-4},
++{11,-6,12,-11},
++{-12,-9,-6,4},
++{3,7,7,12},
++{5,5,10,8},
++{0,-4,2,8},
++{-9,12,-5,-13},
++{0,7,2,12},
++{-1,2,1,7},
++{5,11,7,-9},
++{3,5,6,-8},
++{-13,-4,-8,9},
++{-5,9,-3,-3},
++{-4,-7,-3,-12},
++{6,5,8,0},
++{-7,6,-6,12},
++{-13,6,-5,-2},
++{1,-10,3,10},
++{4,1,8,-4},
++{-2,-2,2,-13},
++{2,-12,12,12},
++{-2,-13,0,-6},
++{4,1,9,3},
++{-6,-10,-3,-5},
++{-3,-13,-1,1},
++{7,5,12,-11},
++{4,-2,5,-7},
++{-13,9,-9,-5},
++{7,1,8,6},
++{7,-8,7,6},
++{-7,-4,-7,1},
++{-8,11,-7,-8},
++{-13,6,-12,-8},
++{2,4,3,9},
++{10,-5,12,3},
++{-6,-5,-6,7},
++{8,-3,9,-8},
++{2,-12,2,8},
++{-11,-2,-10,3},
++{-12,-13,-7,-9},
++{-11,0,-10,-5},
++{5,-3,11,8},
++{-2,-13,-1,12},
++{-1,-8,0,9},
++{-13,-11,-12,-5},
++{-10,-2,-10,11},
++{-3,9,-2,-13},
++{2,-3,3,2},
++{-9,-13,-4,0},
++{-4,6,-3,-10},
++{-4,12,-2,-7},
++{-6,-11,-4,9},
++{6,-3,6,11},
++{-13,11,-5,5},
++{11,11,12,6},
++{7,-5,12,-2},
++{-1,12,0,7},
++{-4,-8,-3,-2},
++{-7,1,-6,7},
++{-13,-12,-8,-13},
++{-7,-2,-6,-8},
++{-8,5,-6,-9},
++{-5,-1,-4,5},
++{-13,7,-8,10},
++{1,5,5,-13},
++{1,0,10,-13},
++{9,12,10,-1},
++{5,-8,10,-9},
++{-1,11,1,-13},
++{-9,-3,-6,2},
++{-1,-10,1,12},
++{-13,1,-8,-10},
++{8,-11,10,-6},
++{2,-13,3,-6},
++{7,-13,12,-9},
++{-10,-10,-5,-7},
++{-10,-8,-8,-13},
++{4,-6,8,5},
++{3,12,8,-13},
++{-4,2,-3,-3},
++{5,-13,10,-12},
++{4,-13,5,-1},
++{-9,9,-4,3},
++{0,3,3,-9},
++{-12,1,-6,1},
++{3,2,4,-8},
++{-10,-10,-10,9},
++{8,-13,12,12},
++{-8,-12,-6,-5},
++{2,2,3,7},
++{10,6,11,-8},
++{6,8,8,-12},
++{-7,10,-6,5},
++{-3,-9,-3,9},
++{-1,-13,-1,5},
++{-3,-7,-3,4},
++{-8,-2,-8,3},
++{4,2,12,12},
++{2,-5,3,11},
++{6,-9,11,-13},
++{3,-1,7,12},
++{11,-1,12,4},
++{-3,0,-3,6},
++{4,-11,4,12},
++{2,-4,2,1},
++{-10,-6,-8,1},
++{-13,7,-11,1},
++{-13,12,-11,-13},
++{6,0,11,-13},
++{0,-1,1,4},
++{-13,3,-9,-2},
++{-9,8,-6,-3},
++{-13,-6,-8,-2},
++{5,-9,8,10},
++{2,7,3,-9},
++{-1,-6,-1,-1},
++{9,5,11,-2},
++{11,-3,12,-8},
++{3,0,3,5},
++{-1,4,0,10},
++{3,-6,4,5},
++{-13,0,-10,5},
++{5,8,12,11},
++{8,9,9,-6},
++{7,-4,8,-12},
++{-10,4,-10,9},
++{7,3,12,4},
++{9,-7,10,-2},
++{7,0,12,-2},
++{-1,-6,0,-11}};
+diff --git a/include/fpga_orb_model.h b/include/fpga_orb_model.h
+new file mode 100644
+index 0000000..00d78da
+--- /dev/null
++++ b/include/fpga_orb_model.h
+@@ -0,0 +1,40 @@
++// Software model of the jorshcr/ORB-SLAM-on-FPGA ORB front-end (orb-slam-rebuild @ 774ab9e).
++// Per level: FAST-9 threshold 20 + 3x3 strict NMS, 21-px border, 7x7 binomial blur (/4096 floor),
++// 37x37 intensity-centroid moments on the blurred image, 64-bin angle (Q8 sector thresholds),
++// Q7 sin/cos, OpenCV bit_pattern_31_ BRIEF on 6-bit blurred pixels, round-to-nearest rotation,
++// a>b comparisons. Pyramid: exact 5/6 bilinear image_scaler, 3 levels (scale 1.2).
++// Dispatch: a keypoint is offered to the BRIEF engines when its patch reaches orientation; the
++// lowest-index idle engine wins, otherwise it is dropped. Engine busy = 260 clk + 37 new columns.
++#pragma once
++#include <opencv2/core.hpp>
++#include <vector>
++#include <cstdint>
++
++struct FpgaOrbConfig {
++    int levels = 3;
++    std::vector<int> engines = {2, 2, 1};   // BRIEF engines per level (orb_udp_board_top.sv)
++    int threshold = 20;
++    double clocks_per_pixel = 8;   // 100 MHz system clock, OV7670 VGA YUV422 @ 25 MHz PCLK
++    int line_period_px = 784;      // OV7670 VGA line length in pixel times (640 active)
++    int desc_clocks = 260;         // descriptor completes 260 clocks after accept
++    int drain_columns = 37;        // engine DRAIN: 37 new window columns before IDLE
++};
++
++struct FpgaKeypoint {
++    int level, x, y;      // level-local integer coordinates
++    int score;            // RTL score (= OpenCV FAST response + 1)
++    float angle_deg;      // bin-centre angle, (bin + 0.5) * 5.625
++    uint8_t desc[32];     // bit i (pair i) -> desc[i/8] bit (i%8)
++};
++
++class FpgaOrbModel {
++public:
++    explicit FpgaOrbModel(const FpgaOrbConfig& c) : cfg(c) {}
++    // gray: 8-bit 640x480. Returns descriptors for dispatched keypoints only.
++    void run(const cv::Mat& gray, std::vector<FpgaKeypoint>& out) const;
++    FpgaOrbConfig cfg;
++private:
++    static cv::Mat scale56(const cv::Mat& in);   // exact image_scaler model
++    static cv::Mat blur7(const cv::Mat& in);     // exact gaussian_blur model (valid interior)
++    static void describeAt(const cv::Mat& blurred, int x, int y, FpgaKeypoint& kp);
++};
+diff --git a/src/Converter.cc b/src/Converter.cc
+index 00ea8ee..0004807 100644
+--- a/src/Converter.cc
++++ b/src/Converter.cc
+@@ -19,6 +19,7 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include "Converter.h"
+ 
+ namespace ORB_SLAM2
+diff --git a/src/Frame.cc b/src/Frame.cc
+index 0e37d49..dced934 100644
+--- a/src/Frame.cc
++++ b/src/Frame.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "Frame.h"
+ #include "Converter.h"
+ #include "ORBmatcher.h"
+diff --git a/src/FrameDrawer.cc b/src/FrameDrawer.cc
+index e23b86c..2d91137 100644
+--- a/src/FrameDrawer.cc
++++ b/src/FrameDrawer.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "FrameDrawer.h"
+ #include "Tracking.h"
+ 
+@@ -72,7 +73,7 @@ cv::Mat FrameDrawer::DrawFrame()
+     } // destroy scoped mutex -> release mutex
+ 
+     if(im.channels()<3) //this should be always true
+-        cvtColor(im,im,CV_GRAY2BGR);
++        cvtColor(im,im,cv::COLOR_GRAY2BGR);
+ 
+     //Draw
+     if(state==Tracking::NOT_INITIALIZED) //INITIALIZING
+diff --git a/src/Initializer.cc b/src/Initializer.cc
+index 6094b8f..72c66f2 100644
+--- a/src/Initializer.cc
++++ b/src/Initializer.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "Initializer.h"
+ 
+ #include "Thirdparty/DBoW2/DUtils/Random.h"
+diff --git a/src/KeyFrame.cc b/src/KeyFrame.cc
+index 4ef1e78..2f96096 100644
+--- a/src/KeyFrame.cc
++++ b/src/KeyFrame.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "KeyFrame.h"
+ #include "Converter.h"
+ #include "ORBmatcher.h"
+diff --git a/src/KeyFrameDatabase.cc b/src/KeyFrameDatabase.cc
+index 826860c..11dcdb2 100644
+--- a/src/KeyFrameDatabase.cc
++++ b/src/KeyFrameDatabase.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "KeyFrameDatabase.h"
+ 
+ #include "KeyFrame.h"
+diff --git a/src/LocalMapping.cc b/src/LocalMapping.cc
+index 6c87a6e..25730ec 100644
+--- a/src/LocalMapping.cc
++++ b/src/LocalMapping.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "LocalMapping.h"
+ #include "LoopClosing.h"
+ #include "ORBmatcher.h"
+diff --git a/src/LoopClosing.cc b/src/LoopClosing.cc
+index 5e317dd..5f43317 100644
+--- a/src/LoopClosing.cc
++++ b/src/LoopClosing.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "LoopClosing.h"
+ 
+ #include "Sim3Solver.h"
+diff --git a/src/Map.cc b/src/Map.cc
+index 15fcd86..d2b3537 100644
+--- a/src/Map.cc
++++ b/src/Map.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "Map.h"
+ 
+ #include<mutex>
+diff --git a/src/MapDrawer.cc b/src/MapDrawer.cc
+index 4d9990b..58479d3 100644
+--- a/src/MapDrawer.cc
++++ b/src/MapDrawer.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "MapDrawer.h"
+ #include "MapPoint.h"
+ #include "KeyFrame.h"
+diff --git a/src/MapPoint.cc b/src/MapPoint.cc
+index 3b29211..f934262 100644
+--- a/src/MapPoint.cc
++++ b/src/MapPoint.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "MapPoint.h"
+ #include "ORBmatcher.h"
+ 
+diff --git a/src/ORBextractor.cc b/src/ORBextractor.cc
+index 14be2ef..30ec1b1 100644
+--- a/src/ORBextractor.cc
++++ b/src/ORBextractor.cc
+@@ -54,11 +54,13 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include <opencv2/core/core.hpp>
+ #include <opencv2/highgui/highgui.hpp>
+ #include <opencv2/features2d/features2d.hpp>
+ #include <opencv2/imgproc/imgproc.hpp>
+ #include <vector>
++#include <cstring>
+ 
+ #include "ORBextractor.h"
+ 
+@@ -1040,8 +1042,44 @@ static void computeDescriptors(const Mat& image, vector<KeyPoint>& keypoints, Ma
+         computeOrbDescriptor(keypoints[i], image, &pattern[0], descriptors.ptr((int)i));
+ }
+ 
++void ORBextractor::EnableFpgaModel()
++{
++    // FPGA pyramid: exact 5/6 scaler per level -> 3 levels, scale factor 1.2
++    mbFpga = true;
++    nlevels = 3; scaleFactor = 1.2;
++    mvScaleFactor.resize(nlevels); mvLevelSigma2.resize(nlevels); mvInvScaleFactor.resize(nlevels); mvInvLevelSigma2.resize(nlevels);
++    mvScaleFactor[0]=1.0f; mvLevelSigma2[0]=1.0f;
++    for(int i=1;i<nlevels;i++){ mvScaleFactor[i]=mvScaleFactor[i-1]*scaleFactor; mvLevelSigma2[i]=mvScaleFactor[i]*mvScaleFactor[i]; }
++    for(int i=0;i<nlevels;i++){ mvInvScaleFactor[i]=1.0f/mvScaleFactor[i]; mvInvLevelSigma2[i]=1.0f/mvLevelSigma2[i]; }
++    mvImagePyramid.resize(nlevels);
++}
++
++void ORBextractor::ExtractFpga(const Mat& image, vector<KeyPoint>& _keypoints, OutputArray _descriptors)
++{
++    FpgaOrbModel model{FpgaOrbConfig()};
++    std::vector<FpgaKeypoint> kps;
++    model.run(image, kps);
++    _keypoints.clear(); _keypoints.reserve(kps.size());
++    if(kps.empty()) { _descriptors.release(); return; }
++    _descriptors.create((int)kps.size(), 32, CV_8U);
++    Mat d = _descriptors.getMat();
++    for(size_t i=0;i<kps.size();++i){
++        const FpgaKeypoint& k = kps[i];
++        float s = mvScaleFactor[k.level];
++        _keypoints.push_back(KeyPoint(Point2f(k.x*s, k.y*s), 31.f*s, k.angle_deg, (float)k.score, k.level));
++        memcpy(d.ptr<uchar>((int)i), k.desc, 32);
++    }
++}
++
+ void ORBextractor::operator()( InputArray _image, InputArray _mask, vector<KeyPoint>& _keypoints,
+                       OutputArray _descriptors)
++{
++    if(mbFpga) ExtractFpga(_image.getMat(), _keypoints, _descriptors);
++    else ExtractStock(_image, _mask, _keypoints, _descriptors);
++}
++
++void ORBextractor::ExtractStock( InputArray _image, InputArray _mask, vector<KeyPoint>& _keypoints,
++                      OutputArray _descriptors)
+ { 
+     if(_image.empty())
+         return;
+diff --git a/src/ORBmatcher.cc b/src/ORBmatcher.cc
+index 56bf279..e2d8916 100644
+--- a/src/ORBmatcher.cc
++++ b/src/ORBmatcher.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "ORBmatcher.h"
+ 
+ #include<limits.h>
+diff --git a/src/Optimizer.cc b/src/Optimizer.cc
+index 83d9264..794e37c 100644
+--- a/src/Optimizer.cc
++++ b/src/Optimizer.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "Optimizer.h"
+ 
+ #include "Thirdparty/g2o/g2o/core/block_solver.h"
+diff --git a/src/PnPsolver.cc b/src/PnPsolver.cc
+index af3511b..2d98aec 100644
+--- a/src/PnPsolver.cc
++++ b/src/PnPsolver.cc
+@@ -48,6 +48,7 @@
+ *   either expressed or implied, of the FreeBSD Project
+ */
+ 
++#include <unistd.h>
+ #include <iostream>
+ 
+ #include "PnPsolver.h"
+diff --git a/src/Sim3Solver.cc b/src/Sim3Solver.cc
+index 4ad44ff..c7f44ac 100644
+--- a/src/Sim3Solver.cc
++++ b/src/Sim3Solver.cc
+@@ -19,6 +19,7 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include "Sim3Solver.h"
+ 
+ #include <vector>
+@@ -214,7 +215,7 @@ cv::Mat Sim3Solver::find(vector<bool> &vbInliers12, int &nInliers)
+ 
+ void Sim3Solver::ComputeCentroid(cv::Mat &P, cv::Mat &Pr, cv::Mat &C)
+ {
+-    cv::reduce(P,C,1,CV_REDUCE_SUM);
++    cv::reduce(P,C,1,cv::REDUCE_SUM);
+     C = C/P.cols;
+ 
+     for(int i=0; i<P.cols; i++)
+diff --git a/src/System.cc b/src/System.cc
+index 8df4157..3af1f8b 100644
+--- a/src/System.cc
++++ b/src/System.cc
+@@ -20,6 +20,7 @@
+ 
+ 
+ 
++#include <unistd.h>
+ #include "System.h"
+ #include "Converter.h"
+ #include <thread>
+@@ -322,12 +323,7 @@ void System::Shutdown()
+ void System::SaveTrajectoryTUM(const string &filename)
+ {
+     cout << endl << "Saving camera trajectory to " << filename << " ..." << endl;
+-    if(mSensor==MONOCULAR)
+-    {
+-        cerr << "ERROR: SaveTrajectoryTUM cannot be used for monocular." << endl;
+-        return;
+-    }
+-
++    // Monocular trajectory saving allowed (scale is arbitrary; align with Sim3).
+     vector<KeyFrame*> vpKFs = mpMap->GetAllKeyFrames();
+     sort(vpKFs.begin(),vpKFs.end(),KeyFrame::lId);
+ 
+diff --git a/src/Tracking.cc b/src/Tracking.cc
+index 2273b2c..9183ede 100644
+--- a/src/Tracking.cc
++++ b/src/Tracking.cc
+@@ -19,6 +19,7 @@
+ */
+ 
+ 
++#include <unistd.h>
+ #include "Tracking.h"
+ 
+ #include<opencv2/core/core.hpp>
+@@ -124,6 +125,15 @@ Tracking::Tracking(System *pSys, ORBVocabulary* pVoc, FrameDrawer *pFrameDrawer,
+     if(sensor==System::MONOCULAR)
+         mpIniORBextractor = new ORBextractor(2*nFeatures,fScaleFactor,nLevels,fIniThFAST,fMinThFAST);
+ 
++    // FPGA front-end model (3 levels, scale 1.2, 2/2/1 BRIEF engines) instead of the ORB extractor
++    cv::FileNode fpga = fSettings["ORBextractor.fpga"];
++    if(!fpga.empty() && (int)fpga == 1)
++    {
++        mpORBextractorLeft->EnableFpgaModel();
++        if(mpIniORBextractor) mpIniORBextractor->EnableFpgaModel();
++        cout << "FPGA ORB model enabled: 3 levels, scale 1.2, engines 2/2/1" << endl;
++    }
++
+     cout << endl  << "ORB Extractor Parameters: " << endl;
+     cout << "- Number of Features: " << nFeatures << endl;
+     cout << "- Scale Levels: " << nLevels << endl;
+@@ -173,26 +183,26 @@ cv::Mat Tracking::GrabImageStereo(const cv::Mat &imRectLeft, const cv::Mat &imRe
+     {
+         if(mbRGB)
+         {
+-            cvtColor(mImGray,mImGray,CV_RGB2GRAY);
+-            cvtColor(imGrayRight,imGrayRight,CV_RGB2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_RGB2GRAY);
++            cvtColor(imGrayRight,imGrayRight,cv::COLOR_RGB2GRAY);
+         }
+         else
+         {
+-            cvtColor(mImGray,mImGray,CV_BGR2GRAY);
+-            cvtColor(imGrayRight,imGrayRight,CV_BGR2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_BGR2GRAY);
++            cvtColor(imGrayRight,imGrayRight,cv::COLOR_BGR2GRAY);
+         }
+     }
+     else if(mImGray.channels()==4)
+     {
+         if(mbRGB)
+         {
+-            cvtColor(mImGray,mImGray,CV_RGBA2GRAY);
+-            cvtColor(imGrayRight,imGrayRight,CV_RGBA2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_RGBA2GRAY);
++            cvtColor(imGrayRight,imGrayRight,cv::COLOR_RGBA2GRAY);
+         }
+         else
+         {
+-            cvtColor(mImGray,mImGray,CV_BGRA2GRAY);
+-            cvtColor(imGrayRight,imGrayRight,CV_BGRA2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_BGRA2GRAY);
++            cvtColor(imGrayRight,imGrayRight,cv::COLOR_BGRA2GRAY);
+         }
+     }
+ 
+@@ -212,16 +222,16 @@ cv::Mat Tracking::GrabImageRGBD(const cv::Mat &imRGB,const cv::Mat &imD, const d
+     if(mImGray.channels()==3)
+     {
+         if(mbRGB)
+-            cvtColor(mImGray,mImGray,CV_RGB2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_RGB2GRAY);
+         else
+-            cvtColor(mImGray,mImGray,CV_BGR2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_BGR2GRAY);
+     }
+     else if(mImGray.channels()==4)
+     {
+         if(mbRGB)
+-            cvtColor(mImGray,mImGray,CV_RGBA2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_RGBA2GRAY);
+         else
+-            cvtColor(mImGray,mImGray,CV_BGRA2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_BGRA2GRAY);
+     }
+ 
+     if((fabs(mDepthMapFactor-1.0f)>1e-5) || imDepth.type()!=CV_32F)
+@@ -242,16 +252,16 @@ cv::Mat Tracking::GrabImageMonocular(const cv::Mat &im, const double &timestamp)
+     if(mImGray.channels()==3)
+     {
+         if(mbRGB)
+-            cvtColor(mImGray,mImGray,CV_RGB2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_RGB2GRAY);
+         else
+-            cvtColor(mImGray,mImGray,CV_BGR2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_BGR2GRAY);
+     }
+     else if(mImGray.channels()==4)
+     {
+         if(mbRGB)
+-            cvtColor(mImGray,mImGray,CV_RGBA2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_RGBA2GRAY);
+         else
+-            cvtColor(mImGray,mImGray,CV_BGRA2GRAY);
++            cvtColor(mImGray,mImGray,cv::COLOR_BGRA2GRAY);
+     }
+ 
+     if(mState==NOT_INITIALIZED || mState==NO_IMAGES_YET)
+diff --git a/src/Viewer.cc b/src/Viewer.cc
+index dec3204..8115b78 100644
+--- a/src/Viewer.cc
++++ b/src/Viewer.cc
+@@ -18,6 +18,7 @@
+ * along with ORB-SLAM2. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <unistd.h>
+ #include "Viewer.h"
+ #include <pangolin/pangolin.h>
+ 
+diff --git a/src/fpga_orb_model.cc b/src/fpga_orb_model.cc
+new file mode 100644
+index 0000000..80729d8
+--- /dev/null
++++ b/src/fpga_orb_model.cc
+@@ -0,0 +1,105 @@
++#include "fpga_orb_model.h"
++#include "fpga_brief_pattern.h"
++#include <opencv2/features2d.hpp>
++#include <algorithm>
++#include <tuple>
++#include <cmath>
++
++static const int TAN8[15] = {25,51,78,106,137,171,210,256,312,383,479,618,844,1287,2599};
++static const int SIN_MAG[16] = {6,19,31,43,55,66,76,86,95,103,110,116,121,124,127,127};
++
++// Source (newest) coordinate of output o in the 5/6 scaler window.
++static int scalerSource(int o) { return (o%5==0) ? 6*(o/5) : 6*(o/5) + o%5 + 1; }
++
++cv::Mat FpgaOrbModel::scale56(const cv::Mat& in) {
++    const int W = in.cols, H = in.rows, OW = W*5/6, OH = H*5/6;
++    cv::Mat out(OH, OW, CV_8U);
++    auto wgt = [](int w){ int p = w%6; return p==0 ? 5 : p-1; };
++    for (int oy = 0; oy < OH; ++oy) {
++        int wy = scalerSource(oy), bw = wgt(wy);
++        int ytop = (wy==0) ? 0 : wy-1;
++        const uint8_t* r0 = in.ptr<uint8_t>(ytop); const uint8_t* r1 = in.ptr<uint8_t>(wy);
++        uint8_t* o = out.ptr<uint8_t>(oy);
++        for (int ox = 0; ox < OW; ++ox) {
++            int wx = scalerSource(ox), rw = wgt(wx);
++            int xl = (wx==0) ? 0 : wx-1;
++            int t = r0[xl]*(5-rw)*(5-bw) + r0[wx]*rw*(5-bw) + r1[xl]*(5-rw)*bw + r1[wx]*rw*bw;
++            o[ox] = (uint8_t)(t/25);
++        }
++    }
++    return out;
++}
++
++cv::Mat FpgaOrbModel::blur7(const cv::Mat& in) {
++    static const int w[7] = {1,6,15,20,15,6,1};
++    const int W = in.cols, H = in.rows;
++    cv::Mat tmp(H, W, CV_32S, cv::Scalar(0)), out(H, W, CV_8U, cv::Scalar(0));
++    for (int y = 0; y < H; ++y) { const uint8_t* p = in.ptr<uint8_t>(y); int* t = tmp.ptr<int>(y);
++        for (int x = 3; x < W-3; ++x) { int s=0; for (int k=0;k<7;++k) s += w[k]*p[x-3+k]; t[x]=s; } }
++    for (int y = 3; y < H-3; ++y) { uint8_t* o = out.ptr<uint8_t>(y);
++        for (int x = 3; x < W-3; ++x) { int s=0; for (int k=0;k<7;++k) s += w[k]*tmp.at<int>(y-3+k,x); o[x]=(uint8_t)(s/4096); } }
++    return out;
++}
++
++void FpgaOrbModel::describeAt(const cv::Mat& B, int x, int y, FpgaKeypoint& kp) {
++    // Orientation: 37x37 moments on the blurred patch.
++    int64_t mx=0, my=0;
++    for (int r=-18;r<=18;++r){ const uint8_t* p=B.ptr<uint8_t>(y+r);
++        for (int c=-18;c<=18;++c){ mx += (int64_t)c*p[x+c]; my += (int64_t)r*p[x+c]; } }
++    int64_t ax = mx<0?-mx:mx, ay = my<0?-my:my;
++    int q = my<0 ? (mx<0?2:3) : (mx<0?1:0);
++    int sec = 0;
++    for (int k=0;k<15;++k) if (ay!=0 && ax*TAN8[k] <= ay*256) sec=k+1;
++    int sn = (q>=2) ? -SIN_MAG[sec] : SIN_MAG[sec];
++    int cs = (q==1||q==2) ? -SIN_MAG[15-sec] : SIN_MAG[15-sec];
++    double a = (sec+0.5)*90.0/16.0;
++    kp.angle_deg = (float)(q==0? a : q==1? 180-a : q==2? 180+a : 360-a);
++    // BRIEF: rotated pairs, round to nearest, 6-bit pixels, a > b.
++    std::fill(kp.desc, kp.desc+32, 0);
++    for (int i=0;i<256;++i){ const int* P=FPGA_BRIEF_PAIRS[i];
++        int axp=(P[0]*cs - P[1]*sn + 64)>>7, ayp=(P[0]*sn + P[1]*cs + 64)>>7;
++        int bxp=(P[2]*cs - P[3]*sn + 64)>>7, byp=(P[2]*sn + P[3]*cs + 64)>>7;
++        int va = B.at<uint8_t>(y+ayp, x+axp)>>2, vb = B.at<uint8_t>(y+byp, x+bxp)>>2;
++        if (va > vb) kp.desc[i>>3] |= (uint8_t)(1u << (i&7)); }
++}
++
++void FpgaOrbModel::run(const cv::Mat& gray, std::vector<FpgaKeypoint>& out) const {
++    out.clear();
++    std::vector<cv::Mat> img(cfg.levels);
++    img[0] = gray;
++    for (int l = 1; l < cfg.levels; ++l) img[l] = scale56(img[l-1]);
++    cv::Ptr<cv::FastFeatureDetector> fast = cv::FastFeatureDetector::create(cfg.threshold, true, cv::FastFeatureDetector::TYPE_9_16);
++    for (int l = 0; l < cfg.levels; ++l) {
++        const cv::Mat& I = img[l]; const int W = I.cols, H = I.rows;
++        // Arrival clock of every level-l pixel = arrival of its generating level-0 pixel.
++        std::vector<int> mapx(W), mapy(H);
++        for (int x=0;x<W;++x){int v=x; for(int k=l;k>0;--k) v=scalerSource(v); mapx[x]=v;}
++        for (int y=0;y<H;++y){int v=y; for(int k=l;k>0;--k) v=scalerSource(v); mapy[y]=v;}
++        auto tclk = [&](int x, int y){ return ((double)mapy[y]*cfg.line_period_px + mapx[x]) * cfg.clocks_per_pixel; };
++        std::vector<cv::KeyPoint> kps; fast->detect(I, kps);
++        std::vector<std::tuple<int,int,int>> cand;
++        for (auto& k : kps) { int x=(int)std::lround(k.pt.x), y=(int)std::lround(k.pt.y);
++            if (x>=21 && x<W-21 && y>=21 && y<H-21) cand.emplace_back(y,x,(int)std::lround(k.response)+1); }
++        std::sort(cand.begin(), cand.end());   // raster order = FIFO order
++        cv::Mat B = blur7(I);
++        const int ne = (l < (int)cfg.engines.size()) ? cfg.engines[l] : cfg.engines.back();
++        std::vector<double> freeAt(ne, -1.0);   // clock from which each engine is idle
++        for (auto& c : cand) {
++            int y=std::get<0>(c), x=std::get<1>(c), score=std::get<2>(c);
++            // Offered when the patch centre reaches orientation = when level pixel (x+21,y+21) arrives.
++            double ts = tclk(x+21, y+21);
++            int eng = -1;
++            for (int e=0;e<ne;++e) if (freeAt[e] <= ts) { eng=e; break; }
++            if (eng < 0) continue;   // all engines busy: dropped (brief_dropped)
++            // Engine release: 260 clk, then 37 level pixels arriving after that.
++            double done = ts + cfg.desc_clocks, rel = done;
++            int px = x+21, py = y+21, n = 0;
++            while (n < cfg.drain_columns) { if (++px >= W) { px = 0; if (++py >= H) { rel = 1e18; break; } }
++                double tp = tclk(px,py); if (tp > done) { ++n; rel = tp; } }
++            freeAt[eng] = rel + 1;
++            FpgaKeypoint kp; kp.level=l; kp.x=x; kp.y=y; kp.score=score;
++            describeAt(B, x, y, kp);
++            out.push_back(kp);
++        }
++    }
++}
