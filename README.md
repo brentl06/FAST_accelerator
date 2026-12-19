@@ -1,6 +1,7 @@
 # ORB-SLAM on FPGA
 A vision front end built off budget hardware (Nexys A7-100T and OV7670 camera) that extracts ORB features and sends them to PC running ORB-SLAM2 for camera tracking and mapping.
 This project is based off Vibhakar Vemulapati and Deming Chen’s [ORB-based SLAM accelerator on SoC FPGA](https://arxiv.org/html/2207.08405v1#S3.E2).
+
 ![Animated hardware demo showing the ORB-SLAM2 map and incoming feature markers updating on the host laptop](docs/assets/demo-tracking.gif)
 *Hardware demo pointed at a kitchen table with ORB-SLAM2 map on the left and feature locations on the right. Note: image frames did not stream with features through ethernet*
 
